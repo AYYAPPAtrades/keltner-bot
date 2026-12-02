@@ -601,17 +601,17 @@ def main():
 
     now_ist = datetime.now(IST)
     today_str = now_ist.strftime("%Y-%m-%d")
+    curr_time = now_ist.time()
     weekday = now_ist.weekday()
 
     if weekday >= 5:
         day_name = "Saturday" if weekday == 5 else "Sunday"
         send_telegram(
             f"🏖️ *WEEKEND PAUSE ({day_name})*\n\n"
-            f"Market is closed today. Live scanner is inactive.\n"
-            f"Workflow stopped immediately to save minutes.",
+            f"Market is closed today. Bot stopped immediately.",
             target="admin"
         )
-        print("Weekend detected. Workflow exited.")
+        print("Weekend detected. Bot exited.")
         sys.exit(0)
 
     if today_str in NSE_HOLIDAYS_2026:
@@ -620,34 +620,44 @@ def main():
             f"🏖️ *MARKET HOLIDAY ALERT (NSE/BSE)*\n\n"
             f"• *Date:* {today_str}\n"
             f"• *Occasion:* *{reason}*\n"
-            f"• *Status:* Market is officially closed today.\n"
-            f"Live scanner and alerts are paused."
+            f"• *Status:* Market is officially closed today. Bot stopped immediately."
         )
-        send_telegram(holiday_msg, target="all")
+        send_telegram(holiday_msg, target="admin")
         print(f"Holiday today: {reason}. Exiting.")
         sys.exit(0)
 
-    send_telegram("🚀 *BOT RUNNING:* Scalping Service Initialized.", target="admin")
+    # Outside market hours (before 9:15 AM or after 3:15 PM): notify admin and shut down immediately
+    if not (dtime(9, 15) <= curr_time <= dtime(15, 15)):
+        outside_msg = (
+            f"🛑 *OUTSIDE MARKET HOURS SHUTDOWN*\n\n"
+            f"• *Current IST Time:* {now_ist.strftime('%I:%M:%S %p')}\n"
+            f"• *Active Window:* 09:15 AM - 03:15 PM\n"
+            f"• *Status:* Bot run triggered outside market hours; shutting down immediately."
+        )
+        send_telegram(outside_msg, target="admin")
+        print("Outside market hours (09:15 AM - 03:15 PM). Admin notified and shutting down.")
+        sys.exit(0)
+
+    send_telegram("🚀 *BOT RUNNING:* Scalping Service Initialized (09:15 AM - 03:15 PM).", target="admin")
 
     state = load_state()
 
-    # Continuous Auto Run Loop (09:15 AM to 03:12 PM)
+    # Continuous Auto Run Loop (09:15 AM to 03:15 PM)
     while True:
         try:
             now_ist = datetime.now(IST)
             curr_time = now_ist.time()
 
-            # Shutdown safely at 03:12 PM (Before GitHub Actions 6-hour limit)
-            if curr_time > dtime(15, 12):
-                print("Market session completed. Shutting down bot safely.")
-                send_telegram("🛑 *SYSTEM SHUTDOWN (3:12 PM):* Daily session completed successfully.", target="admin")
+            if curr_time > dtime(15, 15):
+                print("Market session completed at 3:15 PM. Shutting down bot.")
+                send_telegram("🛑 *SYSTEM SHUTDOWN (3:15 PM):* Daily market session completed.", target="admin")
                 break
 
-            if dtime(9, 15) <= curr_time <= dtime(15, 12):
+            if dtime(9, 15) <= curr_time <= dtime(15, 15):
                 process_market_cycle(state)
                 time.sleep(5)
             else:
-                time.sleep(30)
+                break
 
         except Exception as e:
             print(f"Engine Loop Error: {e}")
