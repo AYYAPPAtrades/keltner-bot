@@ -67,11 +67,11 @@ def is_today_monthly_expiry():
     expiry_date = get_monthly_expiry_date(today.year, today.month)
     return today == expiry_date
 
-# ================= 3. DATA FETCH (YAHOO FINANCE - 1 MIN SCALPING) =================
+# ================= 3. DATA FETCH (YAHOO FINANCE - 3 MIN SCALPING) =================
 def get_nifty_candle_data():
     try:
         ticker = yf.Ticker("^NSEI")
-        df = ticker.history(period="5d", interval="1m")
+        df = ticker.history(period="5d", interval="3m")
         if df is not None and not df.empty:
             df = df.reset_index()
             time_col = "Datetime" if "Datetime" in df.columns else "Date"
@@ -81,7 +81,7 @@ def get_nifty_candle_data():
                 df["Timestamp"] = df["Timestamp"].dt.tz_convert(IST)
             else:
                 df["Timestamp"] = df["Timestamp"].dt.tz_localize("UTC").dt.tz_convert(IST)
-            
+
             df.set_index("Timestamp", inplace=True)
             df.index = df.index.tz_localize(None)
             return df[['Open', 'High', 'Low', 'Close', 'Volume']]
@@ -95,11 +95,11 @@ def send_telegram(text: str, target="admin"):
     header = "⚡ *SAS LEVEL TRACKER* ⚡\n"
     full_text = f"{header}\n{text}"
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    
+
     try:
         res = requests.post(
-            url, 
-            json={"chat_id": ADMIN_CHAT_ID, "text": full_text, "parse_mode": "Markdown"}, 
+            url,
+            json={"chat_id": ADMIN_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
             timeout=10
         )
         data = res.json()
@@ -111,8 +111,8 @@ def send_telegram(text: str, target="admin"):
     if target == "all" and CHANNEL_CHAT_ID and not CHANNEL_CHAT_ID.startswith("-100XX"):
         try:
             requests.post(
-                url, 
-                json={"chat_id": CHANNEL_CHAT_ID, "text": full_text, "parse_mode": "Markdown"}, 
+                url,
+                json={"chat_id": CHANNEL_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
                 timeout=10
             )
         except Exception as e:
@@ -179,33 +179,32 @@ def generate_pdf_report(filename, title, subtitle, trades):
     elements.append(Paragraph(subtitle, styles["Normal"]))
     elements.append(Spacer(1, 15))
 
-    table_data = [["Date", "Signal", "Entry Price", "Exit Price", "P&L (Points)", "Reason", "Time"]]
+    table_data = [["Date", "Time", "Signal", "Entry Price", "Exit Price", "P&L Points"]]
     total_points = 0.0
 
     if not trades:
-        table_data.append(["-", "No Trades", "-", "-", "-", "-", "-"])
+        table_data.append(["-", "-", "No Trades", "-", "-", "-"])
     else:
         for t in trades:
             pts = round(t["pnl_points"], 2)
             total_points += pts
             table_data.append([
                 t.get("date", "-"),
+                t["exit_time"],
                 t["action"],
                 f"{t['entry']}",
                 f"{t['exit']}",
-                f"{'+' if pts > 0 else ''}{pts}",
-                t["reason"],
-                t["exit_time"]
+                f"{'+' if pts > 0 else ''}{pts}"
             ])
 
-    t = Table(table_data, colWidths=[70, 60, 80, 80, 85, 120, 60])
+    t = Table(table_data, colWidths=[85, 70, 75, 95, 95, 95])
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#2B6CB0")),
-        ("TEXTCOLOR", (0,0), (-1,0), colors.whitesmoke),
-        ("ALIGN", (0,0), (-1,-1), "CENTER"),
-        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-        ("GRID", (0,0), (-1,-1), 1, colors.HexColor("#CBD5E0")),
-        ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#F7FAFC")]),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B6CB0")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E0")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7FAFC")]),
     ]))
     elements.append(t)
     elements.append(Spacer(1, 20))
@@ -260,7 +259,7 @@ def calculate_indicators(df):
     atr = df["ATR"]
     upper_basic = hl2 + (3 * atr)
     lower_basic = hl2 - (3 * atr)
-    
+
     upper_band = [0.0] * len(df)
     lower_band = [0.0] * len(df)
     supertrend = [True] * len(df)
@@ -294,9 +293,9 @@ def process_market_cycle(state):
     today_str = now_ist.strftime("%Y-%m-%d")
 
     # 09:15 AM Startup Alert
-    if dtime(9, 15) <= curr_time < dtime(9, 30):
+    if dtime(9, 15) <= curr_time < dtime(9, 20):
         if not state.get("startup_alert_sent"):
-            send_telegram("🚀 *MARKET SESSION START (09:15 AM):*\nBot Initialized. Scalping Active (09:30 AM - 03:00 PM).", target="admin")
+            send_telegram("🚀 *MARKET SESSION START (09:15 AM):*\nBot Initialized. Scalping Active (09:15 AM - 02:55 PM).", target="admin")
             state["startup_alert_sent"] = True
             save_state(state)
 
@@ -313,7 +312,7 @@ def process_market_cycle(state):
             if active:
                 trade_info = f"`{active['action']}` (Entry: {active['entry']} | {'T1 Secured 🎯' if active['t1_hit'] else 'Active SL: ' + str(active['spot_sl'])})"
             else:
-                trade_info = "None (Scanning 1-Min Setup)"
+                trade_info = "None (Scanning 3-Min Setup)"
 
             trades_cnt = 0
             if os.path.exists(HISTORY_FILE):
@@ -335,8 +334,8 @@ def process_market_cycle(state):
             state["last_hourly_alert_hour"] = now_ist.hour
             save_state(state)
 
-    # Strict Trading Window: 9:30 AM to 3:00 PM
-    if dtime(9, 30) <= curr_time <= dtime(15, 0):
+    # Position Monitoring: 9:15 AM to 3:00 PM
+    if dtime(9, 15) <= curr_time <= dtime(15, 0):
         candle = df.iloc[-1]
         c_close = float(candle["Close"])
         c_high = float(candle["High"])
@@ -374,7 +373,7 @@ def process_market_cycle(state):
                     exit_price = active["spot_t3"]
                     pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
                     send_telegram(f"🏆 *FINAL TARGET 3 (T3) HIT!*\n• Spot T3 Hit ({active['spot_t3']})", target="all")
-                    
+
                     state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
                     state["last_exit_reason"] = "T3"
 
@@ -394,7 +393,7 @@ def process_market_cycle(state):
                     exit_price = active["spot_sl"]
                     pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
                     send_telegram(f"🛑 *STOP LOSS HIT!*\n• Spot SL Hit ({active['spot_sl']})", target="all")
-                    
+
                     state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
                     state["last_exit_reason"] = "SL"
 
@@ -434,11 +433,14 @@ def process_market_cycle(state):
                         "exit_time": now_ist.strftime("%H:%M")
                     })
 
-                    next_action = "SELL" if reversal_sell else "BUY"
                     state["active_trade"] = None
                     state["last_exit_timestamp"] = None
                     state["last_exit_reason"] = None
-                    trigger_entry(next_action, c_close, c_atr, now_ist, state)
+                    if curr_time <= dtime(14, 55):
+                        next_action = "SELL" if reversal_sell else "BUY"
+                        trigger_entry(next_action, c_close, c_atr, now_ist, state)
+                    else:
+                        save_state(state)
                     return
 
         # Cooldown check (1 minute cooldown: 60 seconds after SL or T3)
@@ -452,17 +454,17 @@ def process_market_cycle(state):
             except Exception:
                 pass
 
-        # Strategy Triggers
-        if active is None:
+        # New Signal Window: 9:15 AM to 2:55 PM
+        if dtime(9, 15) <= curr_time <= dtime(14, 55) and active is None and not in_cooldown:
             buy_trigger = c_st and (c_close > c_ema9) and (c_close > c_ema21) and (c_rsi > 52)
             sell_trigger = (not c_st) and (c_close < c_ema9) and (c_close < c_ema21) and (c_rsi < 48)
 
             new_signal = "BUY" if buy_trigger else ("SELL" if sell_trigger else None)
 
-            if new_signal and not in_cooldown:
+            if new_signal:
                 trigger_entry(new_signal, c_close, c_atr, now_ist, state)
 
-    # 3:00 PM Auto Square Off (Target-based Exit Calculation)
+    # 3:00 PM Auto Square Off Open Positions
     if dtime(15, 0) <= curr_time < dtime(15, 5):
         if state.get("active_trade") is not None:
             active = state["active_trade"]
@@ -477,7 +479,7 @@ def process_market_cycle(state):
                 reason_str = "Intraday Close (3:00 PM)"
 
             pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-            
+
             sq_msg = (
                 f"⏰ *INTRADAY AUTO-SQUARE OFF (3:00 PM)*\n\n"
                 f"• *Position:* {active['action']} NIFTY SPOT\n"
@@ -486,7 +488,7 @@ def process_market_cycle(state):
                 f"• *PnL:* {'+' if pnl > 0 else ''}{round(pnl, 2)} pts"
             )
             send_telegram(sq_msg, target="all")
-            
+
             log_trade({
                 "date": today_str, "action": active["action"],
                 "entry": active["entry"], "exit": exit_price,
@@ -521,9 +523,9 @@ def process_market_cycle(state):
                 f"Hello Admin,\n\nPlease find attached the Daily Nifty Spot P&L Report for {today_str}."
             )
             net_pts = sum(t["pnl_points"] for t in today_trades)
-            
+
             send_telegram_file(pdf_filename, f"Daily Trading Performance Report ({today_str})\n• Total Trades: {len(today_trades)}\n• Net P&L: {'+' if net_pts > 0 else ''}{round(net_pts, 2)} Pts")
-            
+
             state["daily_report_sent_today"] = True
             save_state(state)
 
@@ -596,7 +598,7 @@ def trigger_entry(action, price, atr, now_ist, state):
 
 def main():
     print("Starting SAS LEVEL TRACKER Scalping Service...")
-    
+
     now_ist = datetime.now(IST)
     today_str = now_ist.strftime("%Y-%m-%d")
     weekday = now_ist.weekday()
