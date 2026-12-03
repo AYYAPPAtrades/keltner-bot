@@ -67,11 +67,11 @@ def is_today_monthly_expiry():
     expiry_date = get_monthly_expiry_date(today.year, today.month)
     return today == expiry_date
 
-# ================= 3. DATA FETCH (YAHOO FINANCE - 3 MIN SCALPING) =================
+# ================= 3. DATA FETCH (YAHOO FINANCE - 2 MIN SCALPING) =================
 def get_nifty_candle_data():
     try:
         ticker = yf.Ticker("^NSEI")
-        df = ticker.history(period="5d", interval="3m")
+        df = ticker.history(period="5d", interval="2m")
         if df is not None and not df.empty:
             df = df.reset_index()
             time_col = "Datetime" if "Datetime" in df.columns else "Date"
@@ -295,7 +295,7 @@ def process_market_cycle(state):
     # 09:15 AM Startup Alert
     if dtime(9, 15) <= curr_time < dtime(9, 20):
         if not state.get("startup_alert_sent"):
-            send_telegram("🚀 *MARKET SESSION START (09:15 AM):*\nBot Initialized. Scalping Active (09:15 AM - 02:55 PM).", target="admin")
+            send_telegram("🚀 *MARKET SESSION START (09:15 AM):*\nBot Initialized. 2-Min Scalping Active (09:15 AM - 02:55 PM).", target="admin")
             state["startup_alert_sent"] = True
             save_state(state)
 
@@ -312,7 +312,7 @@ def process_market_cycle(state):
             if active:
                 trade_info = f"`{active['action']}` (Entry: {active['entry']} | {'T1 Secured 🎯' if active['t1_hit'] else 'Active SL: ' + str(active['spot_sl'])})"
             else:
-                trade_info = "None (Scanning 3-Min Setup)"
+                trade_info = "None (Scanning 2-Min Setup)"
 
             trades_cnt = 0
             if os.path.exists(HISTORY_FILE):
@@ -638,7 +638,7 @@ def main():
         print("Outside market hours (09:15 AM - 03:15 PM). Admin notified and shutting down.")
         sys.exit(0)
 
-    send_telegram("🚀 *BOT RUNNING:* Scalping Service Initialized (09:15 AM - 03:15 PM).", target="admin")
+    send_telegram("🚀 *BOT RUNNING:* 2-Min Scalping Service Initialized (09:15 AM - 03:15 PM).", target="admin")
 
     state = load_state()
 
