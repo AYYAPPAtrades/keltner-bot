@@ -1,0 +1,10 @@
+{
+    "active_trade": null,
+    "support_sent_today": false,
+    "daily_report_sent_today": true,
+    "monthly_report_sent_today": false,
+    "startup_alert_sent": true,
+    "last_hourly_alert_hour": 14,
+    "last_exit_timestamp": null,
+    "last_exit_reason": null
+}
