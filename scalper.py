@@ -254,6 +254,7 @@ def calculate_indicators(df):
     low_close = np.abs(df["Low"] - df["Close"].shift())
     tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
     df["ATR"] = tr.rolling(10).mean()
+    df["ATR_AVG"] = df["ATR"].rolling(20).mean()
 
     hl2 = (df["High"] + df["Low"]) / 2
     atr = df["ATR"]
@@ -300,7 +301,7 @@ def process_market_cycle(state):
             save_state(state)
 
     df = get_nifty_candle_data()
-    if df is None or len(df) < 30:
+    if df is None or len(df) < 35:
         return
 
     df = calculate_indicators(df)
@@ -341,6 +342,7 @@ def process_market_cycle(state):
         c_high = float(candle["High"])
         c_low = float(candle["Low"])
         c_atr = float(candle["ATR"]) if not np.isnan(candle["ATR"]) else 15.0
+        c_atr_avg = float(candle["ATR_AVG"]) if not np.isnan(candle["ATR_AVG"]) else c_atr
         c_ema9 = float(candle["EMA9"])
         c_ema21 = float(candle["EMA21"])
         c_rsi = float(candle["RSI"]) if not np.isnan(candle["RSI"]) else 50.0
@@ -438,7 +440,7 @@ def process_market_cycle(state):
                     state["last_exit_reason"] = None
                     if curr_time <= dtime(14, 55):
                         next_action = "SELL" if reversal_sell else "BUY"
-                        trigger_entry(next_action, c_close, c_atr, now_ist, state)
+                        trigger_entry(next_action, c_close, c_atr, c_atr_avg, c_ema9, c_ema21, now_ist, state)
                     else:
                         save_state(state)
                     return
@@ -462,7 +464,7 @@ def process_market_cycle(state):
             new_signal = "BUY" if buy_trigger else ("SELL" if sell_trigger else None)
 
             if new_signal:
-                trigger_entry(new_signal, c_close, c_atr, now_ist, state)
+                trigger_entry(new_signal, c_close, c_atr, c_atr_avg, c_ema9, c_ema21, now_ist, state)
 
     # 3:00 PM Auto Square Off Open Positions
     if dtime(15, 0) <= curr_time < dtime(15, 5):
@@ -558,11 +560,25 @@ def process_market_cycle(state):
             state["monthly_report_sent_today"] = True
             save_state(state)
 
-def trigger_entry(action, price, atr, now_ist, state):
-    sl_dist = max(round(1.2 * atr, 1), 20.0)
-    t1_dist = round(sl_dist * 1.0, 1)
-    t2_dist = round(sl_dist * 2.0, 1)
-    t3_dist = round(sl_dist * 3.0, 1)
+def trigger_entry(action, price, atr, atr_avg, ema9, ema21, now_ist, state):
+    sl_dist = max(round(1.5 * atr, 1), 25.0)
+    ema_spread_pct = abs(ema9 - ema21) / max(price, 1.0) * 100
+
+    if atr_avg > 0 and atr > (atr_avg * 1.15) and ema_spread_pct >= 0.08:
+        condition_label = "High Volatility / Strong Trend"
+        t1_dist = max(round(sl_dist * 1.2, 1), 30.0)
+        t2_dist = round(sl_dist * 2.4, 1)
+        t3_dist = round(sl_dist * 3.6, 1)
+    elif atr_avg > 0 and atr < (atr_avg * 0.85):
+        condition_label = "Low Volatility / Quiet Market"
+        t1_dist = max(round(sl_dist * 0.9, 1), 30.0)
+        t2_dist = round(sl_dist * 1.8, 1)
+        t3_dist = round(sl_dist * 2.7, 1)
+    else:
+        condition_label = "Normal Market"
+        t1_dist = max(round(sl_dist * 1.0, 1), 30.0)
+        t2_dist = round(sl_dist * 2.0, 1)
+        t3_dist = round(sl_dist * 3.0, 1)
 
     entry = round(price, 2)
 
@@ -580,10 +596,11 @@ def trigger_entry(action, price, atr, now_ist, state):
     msg = (
         f"⚡ *NEW SIGNAL: {action} NIFTY SPOT*\n\n"
         f"• *Spot Entry:* {entry}\n"
-        f"• *Target 1 (T1):* {spot_t1}\n"
-        f"• *Target 2 (T2):* {spot_t2}\n"
-        f"• *Target 3 (T3):* {spot_t3}\n"
-        f"• *Stop Loss (SL):* {spot_sl}\n"
+        f"• *Market Mode:* {condition_label}\n"
+        f"• *Target 1 (T1):* {spot_t1} (+{t1_dist} pts)\n"
+        f"• *Target 2 (T2):* {spot_t2} (+{t2_dist} pts)\n"
+        f"• *Target 3 (T3):* {spot_t3} (+{t3_dist} pts)\n"
+        f"• *Stop Loss (SL):* {spot_sl} (-{sl_dist} pts)\n"
         f"• *Time:* {now_ist.strftime('%H:%M:%S')} IST"
     )
     send_telegram(msg, target="all")
