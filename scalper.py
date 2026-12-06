@@ -26,9 +26,9 @@ DATA_LOG_FILE = "trade_history.json"
 ADMIN_EMAIL_ADDRESS = "Shinos99@gmail.com"
 ADMIN_EMAIL_PASSWORD = "Qm1mu8xU"
 
-# Active Bot Token
+# Updated Active Bot Token (@sasleveltracker_bot)
 TELEGRAM_TOKENS = [
-    "8830008372:AAGaq16u0STxZR1Z9q3qO5Lr1MQD288_9pc"
+    "8804327561:AAGbzOL9nF6X2gkLAX5fdHVXyDLFGJAVHaU"
 ]
 
 # Admin, Secondary & SAS VIP ALERTS Group
