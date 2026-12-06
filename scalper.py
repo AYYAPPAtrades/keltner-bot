@@ -3,132 +3,101 @@ import sys
 import json
 import time
 import smtplib
-import calendar
-import requests
-import numpy as np
-import pandas as pd
-import yfinance as yf
-from datetime import datetime, date, timedelta, time as dtime
+from datetime import datetime, date, timedelta
 from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
+from email.mime.text import MIMEText
 from email import encoders
-import pytz
 
-# ReportLab for PDF generation
+import pytz
+import yfinance as yf
+import pandas as pd
+import numpy as np
+import ta
+import requests
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
 
-# ================= 1. CREDENTIALS & CONSTANTS =================
-BOT_TOKEN = "8804327561:AAGbzOL9nF6X2gkLAX5fdHVXyDLFGJAVHaU"
-ADMIN_CHAT_ID = "6789591588"
-CHANNEL_CHAT_ID = "-1004416495917"
+STATE_FILE = "trade_state.json"
+DATA_LOG_FILE = "trade_history.json"
 
-ADMIN_EMAIL = "shinos99@gmail.com"
-GMAIL_APP_PASS = "wgms etgl eklv cdja"
+ADMIN_EMAIL_ADDRESS = "Shinos99@gmail.com"
+ADMIN_EMAIL_PASSWORD = "Qm1mu8xU"
 
-STATE_FILE = "sas_bot_state.json"
-HISTORY_FILE = "sas_expiry_cycle_trades.json"
-IST = pytz.timezone("Asia/Kolkata")
+# Active Bot Token
+TELEGRAM_TOKENS = [
+    "8830008372:AAGaq16u0STxZR1Z9q3qO5Lr1MQD288_9pc"
+]
 
-# NSE Holidays with Reason
-NSE_HOLIDAYS_2026 = {
-    "2026-01-26": "Republic Day",
-    "2026-03-03": "Holi",
-    "2026-03-26": "Ram Navami",
-    "2026-04-03": "Good Friday",
-    "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
-    "2026-05-01": "Maharashtra Day / Labour Day",
-    "2026-08-15": "Independence Day",
-    "2026-10-02": "Mahatma Gandhi Jayanti",
-    "2026-10-20": "Dussehra",
-    "2026-11-08": "Diwali Balipratipada",
-    "2026-12-25": "Christmas"
-}
+# Admin, Secondary & SAS VIP ALERTS Group
+TELEGRAM_CHAT_IDS = [
+    "8996427731",
+    "6789591588",
+    "-1004399032148"
+]
 
-# ================= 2. MONTHLY EXPIRY CALCULATOR =================
-def get_monthly_expiry_date(year, month):
-    last_day = calendar.monthrange(year, month)[1]
-    d = date(year, month, last_day)
+IST = pytz.timezone('Asia/Kolkata')
 
-    target_weekday = 3  # Thursday
-    while d.weekday() != target_weekday:
-        d -= timedelta(days=1)
-
-    while d.strftime("%Y-%m-%d") in NSE_HOLIDAYS_2026 or d.weekday() >= 5:
-        d -= timedelta(days=1)
-
-    return d
-
-def is_today_monthly_expiry():
-    today = datetime.now(IST).date()
-    expiry_date = get_monthly_expiry_date(today.year, today.month)
-    return today == expiry_date
-
-# ================= 3. DATA FETCH (YAHOO FINANCE - 2 MIN SCALPING) =================
-def get_nifty_candle_data():
-    try:
-        ticker = yf.Ticker("^NSEI")
-        df = ticker.history(period="5d", interval="2m")
-        if df is not None and not df.empty:
-            df = df.reset_index()
-            time_col = "Datetime" if "Datetime" in df.columns else "Date"
-            df = df.rename(columns={time_col: "Timestamp", "Open": "Open", "High": "High", "Low": "Low", "Close": "Close", "Volume": "Volume"})
-            df["Timestamp"] = pd.to_datetime(df["Timestamp"])
-            if df["Timestamp"].dt.tz is not None:
-                df["Timestamp"] = df["Timestamp"].dt.tz_convert(IST)
-            else:
-                df["Timestamp"] = df["Timestamp"].dt.tz_localize("UTC").dt.tz_convert(IST)
-
-            df.set_index("Timestamp", inplace=True)
-            df.index = df.index.tz_localize(None)
-            return df[['Open', 'High', 'Low', 'Close', 'Volume']]
-        return None
-    except Exception as e:
-        print(f"Data Fetch Exception: {e}")
-        return None
-
-# ================= 4. TELEGRAM UTILS =================
-def send_telegram(text: str, target="admin"):
-    header = "⚡ *SAS LEVEL TRACKER* ⚡\n"
-    full_text = f"{header}\n{text}"
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-
-    try:
-        res = requests.post(
-            url,
-            json={"chat_id": ADMIN_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
-            timeout=10
-        )
-        data = res.json()
-        if not data.get("ok"):
-            print(f"Telegram Admin Error [{res.status_code}]: {data.get('description')}")
-    except Exception as e:
-        print(f"Telegram Admin Connection Error: {e}")
-
-    if target == "all" and CHANNEL_CHAT_ID and not CHANNEL_CHAT_ID.startswith("-100XX"):
-        try:
-            requests.post(
-                url,
-                json={"chat_id": CHANNEL_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
-                timeout=10
-            )
-        except Exception as e:
-            print(f"Telegram Channel Error: {e}")
+def send_telegram(message, admin_only=False):
+    target_chats = [TELEGRAM_CHAT_IDS[0]] if admin_only else TELEGRAM_CHAT_IDS
+    formatted_msg = f"⚡ *SAS VIP ALERT* ⚡\n\n{message}"
+    for token in TELEGRAM_TOKENS:
+        for cid in target_chats:
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            payload = {
+                "chat_id": cid,
+                "text": formatted_msg,
+                "parse_mode": "Markdown"
+            }
+            try:
+                res = requests.post(url, json=payload, timeout=12)
+                res_data = res.json()
+                if not res_data.get("ok"):
+                    print(f"Telegram dispatch failed for {cid}: {res_data.get('description')}")
+                else:
+                    print(f"Telegram alert sent to {cid}")
+            except Exception as e:
+                print(f"Telegram Error for {cid}: {e}")
 
 def send_telegram_file(file_path, caption):
-    caption_text = f"⚡ *SAS LEVEL TRACKER* ⚡\n\n📊 {caption}"
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument"
-    for cid in [ADMIN_CHAT_ID, CHANNEL_CHAT_ID]:
-        try:
-            with open(file_path, 'rb') as f:
-                requests.post(url, data={"chat_id": cid, "caption": caption_text, "parse_mode": "Markdown"}, files={'document': f}, timeout=25)
-        except Exception as e:
-            print(f"Telegram File Send Error for {cid}: {e}")
+    caption_text = f"📊 *SAS VIP ALERT*\n{caption}"
+    for token in TELEGRAM_TOKENS:
+        for cid in TELEGRAM_CHAT_IDS:
+            url = f"https://api.telegram.org/bot{token}/sendDocument"
+            post_data = {
+                "chat_id": cid,
+                "caption": caption_text,
+                "parse_mode": "Markdown"
+            }
+            try:
+                with open(file_path, 'rb') as f:
+                    requests.post(url, data=post_data, files={'document': f}, timeout=25)
+            except Exception as e:
+                print(f"Telegram File Send Error: {e}")
 
-# ================= 5. STATE & CRASH BACKUP =================
+def send_email_with_pdf(file_path, subject):
+    msg = MIMEMultipart()
+    msg['From'] = ADMIN_EMAIL_ADDRESS
+    msg['To'] = ADMIN_EMAIL_ADDRESS
+    msg['Subject'] = f"SAS VIP ALERT - {subject}"
+    msg.attach(MIMEText("Please find attached the trading performance report.", 'plain'))
+    try:
+        with open(file_path, 'rb') as attachment:
+            part = MIMEBase('application', 'octet-stream')
+            part.set_payload(attachment.read())
+            encoders.encode_base64(part)
+            part.add_header('Content-Disposition', f'attachment; filename="{os.path.basename(file_path)}"')
+            msg.attach(part)
+        server = smtplib.SMTP('smtp.gmail.com', 587)
+        server.starttls()
+        server.login(ADMIN_EMAIL_ADDRESS, ADMIN_EMAIL_PASSWORD)
+        server.sendmail(ADMIN_EMAIL_ADDRESS, ADMIN_EMAIL_ADDRESS, msg.as_string())
+        server.quit()
+    except Exception as e:
+        print(f"Email Dispatch Error: {e}")
+
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
@@ -137,551 +106,425 @@ def load_state():
         except Exception:
             pass
     return {
-        "active_trade": None,
-        "support_sent_today": False,
-        "daily_report_sent_today": False,
-        "monthly_report_sent_today": False,
-        "startup_alert_sent": False,
-        "last_hourly_alert_hour": None,
-        "last_exit_timestamp": None,
-        "last_exit_reason": None
+        "trade": None,
+        "sr_sent": False,
+        "heartbeat_sent": False,
+        "last_signal_time": "",
+        "today_trade_count": 0,
+        "last_trade_date": ""
     }
 
 def save_state(state):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f, indent=4)
+    try:
+        with open(STATE_FILE, "w") as f:
+            json.dump(state, f, indent=4)
+    except Exception as e:
+        print(f"State Save Error: {e}")
 
 def log_trade(trade_record):
     trades = []
-    if os.path.exists(HISTORY_FILE):
+    if os.path.exists(DATA_LOG_FILE):
         try:
-            with open(HISTORY_FILE, "r") as f:
+            with open(DATA_LOG_FILE, "r") as f:
                 trades = json.load(f)
         except Exception:
             trades = []
     trades.append(trade_record)
-    with open(HISTORY_FILE, "w") as f:
-        json.dump(trades, f, indent=4)
-
-def clear_expiry_cycle_trades():
-    if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "w") as f:
-            json.dump([], f)
-
-# ================= 6. PDF & EMAIL REPORT =================
-def generate_pdf_report(filename, title, subtitle, trades):
-    doc = SimpleDocTemplate(filename, pagesize=letter, rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30)
-    styles = getSampleStyleSheet()
-    elements = []
-
-    title_style = ParagraphStyle("TitleStyle", parent=styles["Heading1"], fontSize=16, textColor=colors.HexColor("#1A365D"), spaceAfter=10)
-    elements.append(Paragraph(title, title_style))
-    elements.append(Paragraph(subtitle, styles["Normal"]))
-    elements.append(Spacer(1, 15))
-
-    table_data = [["Date", "Time", "Signal", "Entry Price", "Exit Price", "P&L Points"]]
-    total_points = 0.0
-
-    if not trades:
-        table_data.append(["-", "-", "No Trades", "-", "-", "-"])
-    else:
-        for t in trades:
-            pts = round(t["pnl_points"], 2)
-            total_points += pts
-            table_data.append([
-                t.get("date", "-"),
-                t["exit_time"],
-                t["action"],
-                f"{t['entry']}",
-                f"{t['exit']}",
-                f"{'+' if pts > 0 else ''}{pts}"
-            ])
-
-    t = Table(table_data, colWidths=[85, 70, 75, 95, 95, 95])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B6CB0")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("GRID", (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E0")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7FAFC")]),
-    ]))
-    elements.append(t)
-    elements.append(Spacer(1, 20))
-
-    summary_text = f"<b>Net Cumulative P&L:</b> {'+' if total_points > 0 else ''}{round(total_points, 2)} Points"
-    elements.append(Paragraph(summary_text, styles["Heading2"]))
-    doc.build(elements)
-    return filename
-
-def send_email_with_attachment(pdf_path, subject, body_text):
     try:
-        msg = MIMEMultipart()
-        msg["From"] = ADMIN_EMAIL
-        msg["To"] = ADMIN_EMAIL
-        msg["Subject"] = subject
-        msg.attach(MIMEText(body_text, "plain"))
-
-        with open(pdf_path, "rb") as attachment:
-            p = MIMEBase("application", "octet-stream")
-            p.set_payload(attachment.read())
-            encoders.encode_base64(p)
-            p.add_header("Content-Disposition", f"attachment; filename= {os.path.basename(pdf_path)}")
-            msg.attach(p)
-
-        server = smtplib.SMTP("smtp.gmail.com", 587)
-        server.starttls()
-        server.login(ADMIN_EMAIL, GMAIL_APP_PASS.replace(" ", ""))
-        server.sendmail(ADMIN_EMAIL, ADMIN_EMAIL, msg.as_string())
-        server.quit()
-        print(f"Email sent successfully: {subject}")
+        with open(DATA_LOG_FILE, "w") as f:
+            json.dump(trades, f, indent=4)
     except Exception as e:
-        print(f"Failed to send email: {e}")
+        print(f"Log Save Error: {e}")
 
-# ================= 7. STRATEGY INDICATORS (Supertrend + EMA + RSI + ATR) =================
-def calculate_indicators(df):
-    df["EMA9"] = df["Close"].ewm(span=9, adjust=False).mean()
-    df["EMA21"] = df["Close"].ewm(span=21, adjust=False).mean()
+def get_daily_levels():
+    try:
+        df = yf.download('^NSEI', period='5d', interval='1d', progress=False)
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+        prev = df.iloc[-2]
+        h, l, c = prev['High'], prev['Low'], prev['Close']
+        pivot = (h + l + c) / 3
+        r1 = (2 * pivot) - l
+        s1 = (2 * pivot) - h
+        r2 = pivot + (h - l)
+        s2 = pivot - (h - l)
+        return round(pivot, 2), round(r1, 2), round(r2, 2), round(s1, 2), round(s2, 2)
+    except Exception as e:
+        print(f"Pivot calculation error: {e}")
+        return 0.0, 0.0, 0.0, 0.0, 0.0
 
-    delta = df["Close"].diff()
-    gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
-    rs = gain / loss
-    df["RSI"] = 100 - (100 / (1 + rs))
+def get_3min_candles():
+    """Fetches 1m Nifty data and resamples cleanly into 3-minute OHLC candles."""
+    df_1m = yf.download('^NSEI', period='5d', interval='1m', progress=False)
+    if df_1m.empty:
+        return pd.DataFrame(), 0.0
 
-    high_low = df["High"] - df["Low"]
-    high_close = np.abs(df["High"] - df["Close"].shift())
-    low_close = np.abs(df["Low"] - df["Close"].shift())
-    tr = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-    df["ATR"] = tr.rolling(10).mean()
-    df["ATR_AVG"] = df["ATR"].rolling(20).mean()
+    if isinstance(df_1m.columns, pd.MultiIndex):
+        df_1m.columns = df_1m.columns.get_level_values(0)
 
-    hl2 = (df["High"] + df["Low"]) / 2
-    atr = df["ATR"]
-    upper_basic = hl2 + (3 * atr)
-    lower_basic = hl2 - (3 * atr)
-
-    upper_band = [0.0] * len(df)
-    lower_band = [0.0] * len(df)
-    supertrend = [True] * len(df)
-
-    for i in range(10, len(df)):
-        if upper_basic.iloc[i] < upper_band[i-1] or df["Close"].iloc[i-1] > upper_band[i-1]:
-            upper_band[i] = upper_basic.iloc[i]
-        else:
-            upper_band[i] = upper_band[i-1]
-
-        if lower_basic.iloc[i] > lower_band[i-1] or df["Close"].iloc[i-1] < lower_band[i-1]:
-            lower_band[i] = lower_basic.iloc[i]
-        else:
-            lower_band[i] = lower_band[i-1]
-
-        if i == 10:
-            supertrend[i] = True if df["Close"].iloc[i] > upper_basic.iloc[i] else False
-        else:
-            if supertrend[i-1]:
-                supertrend[i] = False if df["Close"].iloc[i] < lower_band[i] else True
-            else:
-                supertrend[i] = True if df["Close"].iloc[i] > upper_band[i] else False
-
-    df["Supertrend"] = supertrend
-    return df
-
-# ================= 8. INTRADAY SCALPING SCANNER =================
-def process_market_cycle(state):
-    now_ist = datetime.now(IST)
-    curr_time = now_ist.time()
-    today_str = now_ist.strftime("%Y-%m-%d")
-
-    # 09:15 AM Startup Alert
-    if dtime(9, 15) <= curr_time < dtime(9, 20):
-        if not state.get("startup_alert_sent"):
-            send_telegram("🚀 *MARKET SESSION START (09:15 AM):*\nBot Initialized. 2-Min Scalping Active (09:15 AM - 02:55 PM).", target="admin")
-            state["startup_alert_sent"] = True
-            save_state(state)
-
-    df = get_nifty_candle_data()
-    if df is None or len(df) < 35:
-        return
-
-    df = calculate_indicators(df)
-
-    if 10 <= now_ist.hour <= 14:
-        if state.get("last_hourly_alert_hour") != now_ist.hour:
-            c_spot = round(float(df.iloc[-1]["Close"]), 2)
-            active = state.get("active_trade")
-            if active:
-                trade_info = f"`{active['action']}` (Entry: {active['entry']} | {'T1 Secured 🎯' if active['t1_hit'] else 'Active SL: ' + str(active['spot_sl'])})"
-            else:
-                trade_info = "None (Scanning 2-Min Setup)"
-
-            trades_cnt = 0
-            if os.path.exists(HISTORY_FILE):
-                try:
-                    with open(HISTORY_FILE, "r") as f:
-                        h_trades = json.load(f)
-                        trades_cnt = len([t for t in h_trades if t.get("date") == today_str])
-                except Exception:
-                    pass
-
-            hourly_msg = (
-                f"⏱ *HOURLY SCALPING UPDATE ({now_ist.strftime('%I:00 %p')})*\n\n"
-                f"🟢 *Bot Health:* Active\n"
-                f"📈 *Nifty Spot:* {c_spot}\n"
-                f"🔄 *Active Trade:* {trade_info}\n"
-                f"📑 *Today's Scalps Closed:* {trades_cnt}"
-            )
-            send_telegram(hourly_msg, target="admin")
-            state["last_hourly_alert_hour"] = now_ist.hour
-            save_state(state)
-
-    # Position Monitoring: 9:15 AM to 3:00 PM
-    if dtime(9, 15) <= curr_time <= dtime(15, 0):
-        candle = df.iloc[-1]
-        c_close = float(candle["Close"])
-        c_high = float(candle["High"])
-        c_low = float(candle["Low"])
-        c_atr = float(candle["ATR"]) if not np.isnan(candle["ATR"]) else 15.0
-        c_atr_avg = float(candle["ATR_AVG"]) if not np.isnan(candle["ATR_AVG"]) else c_atr
-        c_ema9 = float(candle["EMA9"])
-        c_ema21 = float(candle["EMA21"])
-        c_rsi = float(candle["RSI"]) if not np.isnan(candle["RSI"]) else 50.0
-        c_st = bool(candle["Supertrend"])
-
-        active = state.get("active_trade")
-
-        if active is not None:
-            if not active["t1_hit"]:
-                if (active["action"] == "BUY" and c_high >= active["spot_t1"]) or (active["action"] == "SELL" and c_low <= active["spot_t1"]):
-                    active["t1_hit"] = True
-                    active["sl_active"] = False
-                    msg = (
-                        f"🎯 *TARGET 1 (T1) ACHIEVED!*\n"
-                        f"• Spot T1 Hit ({active['spot_t1']})\n"
-                        f"• Trade Secured: *Stop Loss Removed*."
-                    )
-                    send_telegram(msg, target="all")
-                    save_state(state)
-
-            if active["t1_hit"] and not active["t2_hit"]:
-                if (active["action"] == "BUY" and c_high >= active["spot_t2"]) or (active["action"] == "SELL" and c_low <= active["spot_t2"]):
-                    active["t2_hit"] = True
-                    send_telegram(f"🚀 *TARGET 2 (T2) ACHIEVED!*\n• Spot T2 Hit ({active['spot_t2']})", target="all")
-                    save_state(state)
-
-            if active["t2_hit"] and not active["t3_hit"]:
-                if (active["action"] == "BUY" and c_high >= active["spot_t3"]) or (active["action"] == "SELL" and c_low <= active["spot_t3"]):
-                    active["t3_hit"] = True
-                    exit_price = active["spot_t3"]
-                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-                    send_telegram(f"🏆 *FINAL TARGET 3 (T3) HIT!*\n• Spot T3 Hit ({active['spot_t3']})", target="all")
-
-                    state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
-                    state["last_exit_reason"] = "T3"
-
-                    log_trade({
-                        "date": today_str, "action": active["action"],
-                        "entry": active["entry"], "exit": exit_price,
-                        "pnl_points": pnl, "reason": "ATR Target 3 Achieved",
-                        "exit_time": now_ist.strftime("%H:%M")
-                    })
-                    state["active_trade"] = None
-                    save_state(state)
-                    return
-
-            if active["sl_active"]:
-                sl_hit = (active["action"] == "BUY" and c_low <= active["spot_sl"]) or (active["action"] == "SELL" and c_high >= active["spot_sl"])
-                if sl_hit:
-                    exit_price = active["spot_sl"]
-                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-                    send_telegram(f"🛑 *STOP LOSS HIT!*\n• Spot SL Hit ({active['spot_sl']})", target="all")
-
-                    state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
-                    state["last_exit_reason"] = "SL"
-
-                    log_trade({
-                        "date": today_str, "action": active["action"],
-                        "entry": active["entry"], "exit": exit_price,
-                        "pnl_points": pnl, "reason": "ATR Stop Loss Hit",
-                        "exit_time": now_ist.strftime("%H:%M")
-                    })
-                    state["active_trade"] = None
-                    save_state(state)
-                    return
-
-            # Trend reversal exit if T1 or T2 already achieved
-            if active.get("t1_hit") or active.get("t2_hit"):
-                reversal_sell = (active["action"] == "BUY") and (not c_st) and (c_close < c_ema9) and (c_close < c_ema21) and (c_rsi < 48)
-                reversal_buy = (active["action"] == "SELL") and c_st and (c_close > c_ema9) and (c_close > c_ema21) and (c_rsi > 52)
-
-                if reversal_sell or reversal_buy:
-                    if active.get("t2_hit"):
-                        exit_price = active["spot_t2"]
-                        reason_str = "Trend Reversal (T2 Secured)"
-                    else:
-                        exit_price = active["spot_t1"]
-                        reason_str = "Trend Reversal (T1 Secured)"
-
-                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-                    send_telegram(
-                        f"🔄 *TREND REVERSAL EXIT!*\n• Closed {active['action']} at {exit_price} ({reason_str})\n• PnL: {'+' if pnl > 0 else ''}{round(pnl, 2)} pts",
-                        target="all"
-                    )
-
-                    log_trade({
-                        "date": today_str, "action": active["action"],
-                        "entry": active["entry"], "exit": exit_price,
-                        "pnl_points": pnl, "reason": reason_str,
-                        "exit_time": now_ist.strftime("%H:%M")
-                    })
-
-                    state["active_trade"] = None
-                    state["last_exit_timestamp"] = None
-                    state["last_exit_reason"] = None
-                    if curr_time <= dtime(14, 55):
-                        next_action = "SELL" if reversal_sell else "BUY"
-                        trigger_entry(next_action, c_close, c_atr, c_atr_avg, c_ema9, c_ema21, now_ist, state)
-                    else:
-                        save_state(state)
-                    return
-
-        # Cooldown check (1 minute cooldown: 60 seconds after SL or T3)
-        in_cooldown = False
-        if state.get("last_exit_timestamp") and state.get("last_exit_reason") in ["SL", "T3"]:
-            try:
-                last_exit_dt = datetime.strptime(state["last_exit_timestamp"], "%Y-%m-%d %H:%M:%S")
-                last_exit_dt = IST.localize(last_exit_dt)
-                if (now_ist - last_exit_dt).total_seconds() < 60:
-                    in_cooldown = True
-            except Exception:
-                pass
-
-        # New Signal Window: 9:15 AM to 2:55 PM
-        if dtime(9, 15) <= curr_time <= dtime(14, 55) and active is None and not in_cooldown:
-            buy_trigger = c_st and (c_close > c_ema9) and (c_close > c_ema21) and (c_rsi > 52)
-            sell_trigger = (not c_st) and (c_close < c_ema9) and (c_close < c_ema21) and (c_rsi < 48)
-
-            new_signal = "BUY" if buy_trigger else ("SELL" if sell_trigger else None)
-
-            if new_signal:
-                trigger_entry(new_signal, c_close, c_atr, c_atr_avg, c_ema9, c_ema21, now_ist, state)
-
-    # 3:00 PM Auto Square Off Open Positions
-    if dtime(15, 0) <= curr_time < dtime(15, 5):
-        if state.get("active_trade") is not None:
-            active = state["active_trade"]
-            if active.get("t2_hit"):
-                exit_price = active["spot_t2"]
-                reason_str = "Intraday Close (T2 Reached)"
-            elif active.get("t1_hit"):
-                exit_price = active["spot_t1"]
-                reason_str = "Intraday Close (T1 Reached)"
-            else:
-                exit_price = round(float(df.iloc[-1]["Close"]), 2)
-                reason_str = "Intraday Close (3:00 PM)"
-
-            pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-
-            sq_msg = (
-                f"⏰ *INTRADAY AUTO-SQUARE OFF (3:00 PM)*\n\n"
-                f"• *Position:* {active['action']} NIFTY SPOT\n"
-                f"• *Entry Price:* {active['entry']}\n"
-                f"• *Exit Price:* {exit_price}\n"
-                f"• *PnL:* {'+' if pnl > 0 else ''}{round(pnl, 2)} pts"
-            )
-            send_telegram(sq_msg, target="all")
-
-            log_trade({
-                "date": today_str, "action": active["action"],
-                "entry": active["entry"], "exit": exit_price,
-                "pnl_points": pnl, "reason": reason_str,
-                "exit_time": now_ist.strftime("%H:%M")
-            })
-            state["active_trade"] = None
-            save_state(state)
-
-    # 3:05 PM Daily P&L PDF Report & Email
-    if dtime(15, 5) <= curr_time < dtime(15, 10):
-        if not state.get("daily_report_sent_today"):
-            all_trades = []
-            if os.path.exists(HISTORY_FILE):
-                try:
-                    with open(HISTORY_FILE, "r") as f:
-                        all_trades = json.load(f)
-                except Exception:
-                    pass
-            today_trades = [t for t in all_trades if t.get("date") == today_str]
-
-            pdf_filename = f"SAS_Daily_Report_{today_str}.pdf"
-            generate_pdf_report(
-                pdf_filename,
-                "SAS LEVEL TRACKER - DAILY NIFTY SPOT REPORT",
-                f"<b>Date:</b> {today_str} | <b>Calculation:</b> Target/Exit Based P&L",
-                today_trades
-            )
-            send_email_with_attachment(
-                pdf_filename,
-                f"SAS LEVEL TRACKER: Daily P&L Report ({today_str})",
-                f"Hello Admin,\n\nPlease find attached the Daily Nifty Spot P&L Report for {today_str}."
-            )
-            net_pts = sum(t["pnl_points"] for t in today_trades)
-
-            send_telegram_file(pdf_filename, f"Daily Trading Performance Report ({today_str})\n• Total Trades: {len(today_trades)}\n• Net P&L: {'+' if net_pts > 0 else ''}{round(net_pts, 2)} Pts")
-
-            state["daily_report_sent_today"] = True
-            save_state(state)
-
-    # 3:10 PM Monthly Expiry Detailed P&L Report
-    if dtime(15, 10) <= curr_time < dtime(15, 15):
-        if is_today_monthly_expiry() and not state.get("monthly_report_sent_today"):
-            all_cycle_trades = []
-            if os.path.exists(HISTORY_FILE):
-                try:
-                    with open(HISTORY_FILE, "r") as f:
-                        all_cycle_trades = json.load(f)
-                except Exception:
-                    pass
-
-            month_str = now_ist.strftime("%B_%Y")
-            monthly_pdf = f"SAS_Monthly_Expiry_Report_{month_str}.pdf"
-            generate_pdf_report(
-                monthly_pdf,
-                "SAS LEVEL TRACKER - MONTHLY EXPIRY DETAILED REPORT",
-                f"<b>Expiry Date:</b> {today_str} | <b>Cycle:</b> Expiry to Expiry Detailed P&L",
-                all_cycle_trades
-            )
-            send_email_with_attachment(
-                monthly_pdf,
-                f"SAS LEVEL TRACKER: Monthly Expiry-to-Expiry Report ({month_str})",
-                f"Hello Admin,\n\nToday is Monthly Expiry Day. Attached is the complete Expiry-to-Expiry performance log."
-            )
-            send_telegram_file(monthly_pdf, f"Monthly Expiry Detailed P&L Report ({month_str})")
-            clear_expiry_cycle_trades()
-            state["monthly_report_sent_today"] = True
-            save_state(state)
-
-def trigger_entry(action, price, atr, atr_avg, ema9, ema21, now_ist, state):
-    sl_dist = max(round(1.5 * atr, 1), 25.0)
-    ema_spread_pct = abs(ema9 - ema21) / max(price, 1.0) * 100
-
-    if atr_avg > 0 and atr > (atr_avg * 1.15) and ema_spread_pct >= 0.08:
-        condition_label = "High Volatility / Strong Trend"
-        t1_dist = max(round(sl_dist * 1.2, 1), 30.0)
-        t2_dist = round(sl_dist * 2.4, 1)
-        t3_dist = round(sl_dist * 3.6, 1)
-    elif atr_avg > 0 and atr < (atr_avg * 0.85):
-        condition_label = "Low Volatility / Quiet Market"
-        t1_dist = max(round(sl_dist * 0.9, 1), 30.0)
-        t2_dist = round(sl_dist * 1.8, 1)
-        t3_dist = round(sl_dist * 2.7, 1)
+    if df_1m.index.tz is None:
+        df_1m.index = df_1m.index.tz_localize('UTC').tz_convert(IST)
     else:
-        condition_label = "Normal Market"
-        t1_dist = max(round(sl_dist * 1.0, 1), 30.0)
-        t2_dist = round(sl_dist * 2.0, 1)
-        t3_dist = round(sl_dist * 3.0, 1)
+        df_1m.index = df_1m.index.tz_convert(IST)
 
-    entry = round(price, 2)
+    # Resample 1m into 3m candles aligned to market open (09:15)
+    df_3m = df_1m.resample('3min', origin='start_day', offset='15min').agg({
+        'Open': 'first',
+        'High': 'max',
+        'Low': 'min',
+        'Close': 'last'
+    }).dropna()
 
-    if action == "BUY":
-        spot_sl = round(entry - sl_dist, 2)
-        spot_t1 = round(entry + t1_dist, 2)
-        spot_t2 = round(entry + t2_dist, 2)
-        spot_t3 = round(entry + t3_dist, 2)
-    else:
-        spot_sl = round(entry + sl_dist, 2)
-        spot_t1 = round(entry - t1_dist, 2)
-        spot_t2 = round(entry - t2_dist, 2)
-        spot_t3 = round(entry - t3_dist, 2)
+    return df_3m, round(float(df_1m['Close'].iloc[-1]), 2)
 
-    msg = (
-        f"⚡ *NEW SIGNAL: {action} NIFTY SPOT*\n\n"
-        f"• *Spot Entry:* {entry}\n"
-        f"• *Market Mode:* {condition_label}\n"
-        f"• *Target 1 (T1):* {spot_t1} (+{t1_dist} pts)\n"
-        f"• *Target 2 (T2):* {spot_t2} (+{t2_dist} pts)\n"
-        f"• *Target 3 (T3):* {spot_t3} (+{t3_dist} pts)\n"
-        f"• *Stop Loss (SL):* {spot_sl} (-{sl_dist} pts)\n"
-        f"• *Time:* {now_ist.strftime('%H:%M:%S')} IST"
-    )
-    send_telegram(msg, target="all")
+def generate_pdf(report_type="Daily"):
+    today_str = datetime.now(IST).strftime("%Y-%m-%d")
+    pdf_filename = f"{report_type}_Report_{today_str}.pdf"
+    trades = []
+    if os.path.exists(DATA_LOG_FILE):
+        with open(DATA_LOG_FILE, "r") as f:
+            all_trades = json.load(f)
+            if report_type == "Daily":
+                trades = [t for t in all_trades if t.get('date') == today_str]
+            else:
+                curr_month = datetime.now(IST).strftime("%Y-%m")
+                trades = [t for t in all_trades if str(t.get('date', '')).startswith(curr_month)]
 
-    state["active_trade"] = {
-        "action": action, "entry": entry,
-        "spot_t1": spot_t1, "spot_t2": spot_t2, "spot_t3": spot_t3, "spot_sl": spot_sl,
-        "t1_hit": False, "t2_hit": False, "t3_hit": False,
-        "sl_active": True, "entry_time": now_ist.strftime("%H:%M")
-    }
-    save_state(state)
+    doc = SimpleDocTemplate(pdf_filename, pagesize=letter)
+    styles = getSampleStyleSheet()
+    elements = [
+        Paragraph("<b>SAS VIP ALERT</b>", styles['Title']),
+        Paragraph(f"<b>{report_type} Performance Report ({today_str})</b>", styles['Heading2']),
+        Spacer(1, 15)
+    ]
 
-def main():
-    print("Starting SAS LEVEL TRACKER Scalping Service...")
+    table_data = [["Time", "Type", "Entry", "Exit", "Status / Reason", "P&L (Pts)"]]
+    total_pts = 0.0
+    for t in trades:
+        entry = float(t.get('entry', 0.0))
+        exit_p = float(t.get('exit', 0.0))
+        pnl = round(exit_p - entry if t.get('type') == 'BUY' else entry - exit_p, 2)
+        total_pts += pnl
+        table_data.append([
+            t.get('time', ''),
+            t.get('type', ''),
+            f"{entry:.2f}",
+            f"{exit_p:.2f}",
+            t.get('reason', ''),
+            f"{pnl:+} pts"
+        ])
 
-    now_ist = datetime.now(IST)
-    today_str = now_ist.strftime("%Y-%m-%d")
-    curr_time = now_ist.time()
-    weekday = now_ist.weekday()
+    table_data.append(["", "", "", "", "Net Points P&L", f"{round(total_pts, 2):+} pts"])
+    table = Table(table_data, colWidths=[55, 50, 65, 65, 175, 75])
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#2C3E50")),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor("#ECF0F1")),
+        ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold')
+    ]))
+    elements.append(table)
+    doc.build(elements)
+    return pdf_filename
 
-    if weekday >= 5:
-        day_name = "Saturday" if weekday == 5 else "Sunday"
-        send_telegram(
-            f"🏖️ *WEEKEND PAUSE ({day_name})*\n\n"
-            f"Market is closed today. Bot stopped immediately.",
-            target="admin"
-        )
-        print("Weekend detected. Bot exited.")
-        sys.exit(0)
+def is_monthly_expiry_today():
+    today = datetime.now(IST).date()
+    days_left = 31 - today.day
+    if days_left <= 7:
+        for d in range(1, days_left + 1):
+            future_day = today + timedelta(days=d)
+            if future_day.month == today.month and future_day.weekday() == 3:
+                return False
+        if today.weekday() in [1, 2, 3]:
+            return True
+    return False
 
-    if today_str in NSE_HOLIDAYS_2026:
-        reason = NSE_HOLIDAYS_2026[today_str]
-        holiday_msg = (
-            f"🏖️ *MARKET HOLIDAY ALERT (NSE/BSE)*\n\n"
-            f"• *Date:* {today_str}\n"
-            f"• *Occasion:* *{reason}*\n"
-            f"• *Status:* Market is officially closed today. Bot stopped immediately."
-        )
-        send_telegram(holiday_msg, target="admin")
-        print(f"Holiday today: {reason}. Exiting.")
-        sys.exit(0)
-
-    # Outside market hours (before 9:15 AM or after 3:15 PM): notify admin and shut down immediately
-    if not (dtime(9, 15) <= curr_time <= dtime(15, 15)):
-        outside_msg = (
-            f"🛑 *OUTSIDE MARKET HOURS SHUTDOWN*\n\n"
-            f"• *Current IST Time:* {now_ist.strftime('%I:%M:%S %p')}\n"
-            f"• *Active Window:* 09:15 AM - 03:15 PM\n"
-            f"• *Status:* Bot run triggered outside market hours; shutting down immediately."
-        )
-        send_telegram(outside_msg, target="admin")
-        print("Outside market hours (09:15 AM - 03:15 PM). Admin notified and shutting down.")
-        sys.exit(0)
-
-    send_telegram("🚀 *BOT RUNNING:* 2-Min Scalping Service Initialized (09:15 AM - 03:15 PM).", target="admin")
-
+def run_trading_bot():
     state = load_state()
+    now_ist = datetime.now(IST)
+    today_date_str = now_ist.strftime("%Y-%m-%d")
+    current_time_str = now_ist.strftime("%H:%M")
+    start_time_display = now_ist.strftime("%I:%M %p")
 
-    # Continuous Auto Run Loop (09:15 AM to 03:15 PM)
+    # 1. Admin Startup Alert
+    start_msg = f"""🤖 *SAS VIP ALERT STARTED*
+Time: `{start_time_display}` IST
+Date: `{today_date_str}`
+Checking Market Session Hours..."""
+    send_telegram(start_msg, admin_only=True)
+    print(f"Startup alert dispatched to Admin at {start_time_display}...")
+
+    # 2. Weekend Auto Shutdown
+    if now_ist.weekday() >= 5:
+        weekend_msg = f"""🏖️ *WEEKEND EXIT*
+Time: `{start_time_display}` IST
+Today is market holiday (Weekend). Bot automatically shutting down."""
+        send_telegram(weekend_msg, admin_only=True)
+        print("Weekend detected. Shutting down bot.")
+        time.sleep(5)
+        sys.exit(0)
+
+    # 3. Off-Hours Auto Shutdown (Outside 09:10 AM - 03:10 PM)
+    if not ("09:10" <= current_time_str <= "15:10"):
+        off_time_msg = f"""⏰ *OFF-HOURS AUTO SHUTDOWN*
+Current Time: `{start_time_display}` IST
+Trading Session: `09:15 AM - 03:07 PM`
+Market session time allathathinaal bot automatically exit aavunnu."""
+        send_telegram(off_time_msg, admin_only=True)
+        print("Out of trading window (09:10 - 15:10). Bot exited successfully.")
+        time.sleep(5)
+        sys.exit(0)
+
+    # Session active confirmation alert
+    active_msg = f"""🟢 *TRADING SESSION ACTIVE*
+Strategy: SAS VIP ALERT (3-Min Trend Engine)
+Scanning signals from 09:30 AM till 03:00 PM."""
+    send_telegram(active_msg, admin_only=True)
+
+    if state.get("last_trade_date") != today_date_str:
+        state["today_trade_count"] = 0
+        state["last_trade_date"] = today_date_str
+        state["sr_sent"] = False
+        save_state(state)
+
+    report_sent_today = False
+
     while True:
-        try:
-            now_ist = datetime.now(IST)
-            curr_time = now_ist.time()
+        now = datetime.now(IST)
+        current_time_str = now.strftime("%H:%M")
 
-            if curr_time > dtime(15, 15):
-                print("Market session completed at 3:15 PM. Shutting down bot.")
-                send_telegram("🛑 *SYSTEM SHUTDOWN (3:15 PM):* Daily market session completed.", target="admin")
-                break
+        if now.weekday() >= 5:
+            time.sleep(60)
+            continue
 
-            if dtime(9, 15) <= curr_time <= dtime(15, 15):
-                process_market_cycle(state)
-                time.sleep(5)
-            else:
-                break
+        # 09:25 AM Support & Resistance Levels
+        if current_time_str >= "09:25" and not state.get("sr_sent"):
+            p, r1, r2, s1, s2 = get_daily_levels()
+            if p > 0:
+                msg = f"""📈 *NIFTY 50 DAILY LEVELS*
 
-        except Exception as e:
-            print(f"Engine Loop Error: {e}")
-            time.sleep(10)
+🔴 Resistance 2 (R2): `{r2}`
+🔴 Resistance 1 (R1): `{r1}`
+⚪ Pivot Point: `{p}`
+🟢 Support 1 (S1): `{s1}`
+🟢 Support 2 (S2): `{s2}`"""
+                send_telegram(msg, admin_only=False)
+                state["sr_sent"] = True
+                save_state(state)
 
-    print("Workflow completed successfully.")
-    sys.exit(0)
+        # Strict 09:30 AM to 03:00 PM - Signal tracking window
+        if "09:30" <= current_time_str < "15:00":
+            try:
+                df_3m, ltp = get_3min_candles()
+                if not df_3m.empty and len(df_3m) >= 30:
+                    # Calculate 9 EMA, 21 EMA, RSI (14), and ATR (14)
+                    df_3m['ema_9'] = ta.trend.ema_indicator(df_3m['Close'], window=9)
+                    df_3m['ema_21'] = ta.trend.ema_indicator(df_3m['Close'], window=21)
+                    df_3m['rsi'] = ta.momentum.rsi(df_3m['Close'], window=14)
+                    df_3m['atr'] = ta.volatility.average_true_range(
+                        df_3m['High'], df_3m['Low'], df_3m['Close'], window=14
+                    )
+
+                    # Use completed 3-min candle (-2) vs previous completed candle (-3)
+                    curr_bar = df_3m.iloc[-2]
+                    prev_bar = df_3m.iloc[-3]
+                    candle_dt = df_3m.index[-2]
+
+                    candle_date_str = candle_dt.strftime("%Y-%m-%d")
+                    candle_time_str = candle_dt.strftime("%H:%M")
+                    bar_time = str(candle_dt)
+
+                    atr_val = float(curr_bar['atr']) if not np.isnan(curr_bar['atr']) else 15.0
+                    # Dynamic SL = 1.5x ATR (clamped between 15 and 35 pts), Target = 2x SL (1:2 RR)
+                    sl_pts = round(min(max(atr_val * 1.5, 15.0), 35.0), 2)
+                    target_pts = round(sl_pts * 2.0, 2)
+
+                    trade = state.get("trade")
+
+                    # Strict check: Both current IST clock & actual candle time must be >= 09:30 today
+                    is_valid_signal_time = (
+                        "09:30" <= current_time_str < "15:00"
+                        and candle_date_str == today_date_str
+                        and "09:30" <= candle_time_str < "15:00"
+                    )
+
+                    buy_trigger = (
+                        is_valid_signal_time
+                        and prev_bar['ema_9'] <= prev_bar['ema_21']
+                        and curr_bar['ema_9'] > curr_bar['ema_21']
+                        and curr_bar['rsi'] > 55.0
+                        and ltp > curr_bar['ema_9']
+                        and state.get("last_signal_time") != bar_time
+                    )
+
+                    sell_trigger = (
+                        is_valid_signal_time
+                        and prev_bar['ema_9'] >= prev_bar['ema_21']
+                        and curr_bar['ema_9'] < curr_bar['ema_21']
+                        and curr_bar['rsi'] < 45.0
+                        and ltp < curr_bar['ema_9']
+                        and state.get("last_signal_time") != bar_time
+                    )
+
+                    # ----- ACTIVE TRADE MONITORING -----
+                    if trade:
+                        t_pts = trade.get('target_pts', 30.0)
+                        s_pts = trade.get('sl_pts', 15.0)
+
+                        if trade['type'] == "BUY":
+                            if ltp >= trade['target']:
+                                pnl = round(ltp - trade['entry'], 2)
+                                log_trade({"date": today_date_str, "time": current_time_str, "type": "BUY", "entry": trade['entry'], "exit": ltp, "reason": f"Target (+{t_pts} pts) Hit", "pnl": pnl})
+                                state['trade'] = None
+                                save_state(state)
+                                target_msg = f"""🎯 *TARGET HIT (+{t_pts} PTS) (BUY)*
+
+💰 Exit Price: `{ltp}`
+📈 PnL: `+{pnl} pts` 🚀"""
+                                send_telegram(target_msg)
+
+                            elif ltp <= trade['sl']:
+                                pnl = round(ltp - trade['entry'], 2)
+                                log_trade({"date": today_date_str, "time": current_time_str, "type": "BUY", "entry": trade['entry'], "exit": ltp, "reason": f"Stop Loss (-{s_pts} pts) Hit", "pnl": pnl})
+                                state['trade'] = None
+                                save_state(state)
+                                sl_msg = f"""🛑 *STOP LOSS HIT (-{s_pts} PTS) (BUY)*
+
+Exit Price: `{ltp}`
+📉 PnL: `{pnl} pts`"""
+                                send_telegram(sl_msg)
+
+                        elif trade['type'] == "SELL":
+                            if ltp <= trade['target']:
+                                pnl = round(trade['entry'] - ltp, 2)
+                                log_trade({"date": today_date_str, "time": current_time_str, "type": "SELL", "entry": trade['entry'], "exit": ltp, "reason": f"Target (+{t_pts} pts) Hit", "pnl": pnl})
+                                state['trade'] = None
+                                save_state(state)
+                                target_msg = f"""🎯 *TARGET HIT (+{t_pts} PTS) (SELL)*
+
+💰 Exit Price: `{ltp}`
+📈 PnL: `+{pnl} pts` 🚀"""
+                                send_telegram(target_msg)
+
+                            elif ltp >= trade['sl']:
+                                pnl = round(trade['entry'] - ltp, 2)
+                                log_trade({"date": today_date_str, "time": current_time_str, "type": "SELL", "entry": trade['entry'], "exit": ltp, "reason": f"Stop Loss (-{s_pts} pts) Hit", "pnl": pnl})
+                                state['trade'] = None
+                                save_state(state)
+                                sl_msg = f"""🛑 *STOP LOSS HIT (-{s_pts} PTS) (SELL)*
+
+Exit Price: `{ltp}`
+📉 PnL: `{pnl} pts`"""
+                                send_telegram(sl_msg)
+
+                    # ----- ENTRY TRIGGER -----
+                    if state.get("trade") is None and is_valid_signal_time:
+                        if buy_trigger:
+                            target = round(ltp + target_pts, 2)
+                            sl = round(ltp - sl_pts, 2)
+                            state['trade'] = {
+                                "type": "BUY",
+                                "entry": ltp,
+                                "target": target,
+                                "sl": sl,
+                                "target_pts": target_pts,
+                                "sl_pts": sl_pts
+                            }
+                            state['last_signal_time'] = bar_time
+                            state['today_trade_count'] = state.get("today_trade_count", 0) + 1
+                            save_state(state)
+                            trade_no = state['today_trade_count']
+                            b_msg = f"""🟢 *NEW SIGNAL: BUY NIFTY (Trade #{trade_no})*
+
+🔹 Entry Price: `{ltp}`
+🎯 Target (+{target_pts} pts): `{target}`
+🛑 Stop Loss (-{sl_pts} pts): `{sl}`
+📊 Strategy: SAS VIP ALERT"""
+                            send_telegram(b_msg)
+
+                        elif sell_trigger:
+                            target = round(ltp - target_pts, 2)
+                            sl = round(ltp + sl_pts, 2)
+                            state['trade'] = {
+                                "type": "SELL",
+                                "entry": ltp,
+                                "target": target,
+                                "sl": sl,
+                                "target_pts": target_pts,
+                                "sl_pts": sl_pts
+                            }
+                            state['last_signal_time'] = bar_time
+                            state['today_trade_count'] = state.get("today_trade_count", 0) + 1
+                            save_state(state)
+                            trade_no = state['today_trade_count']
+                            s_msg = f"""🔴 *NEW SIGNAL: SELL NIFTY (Trade #{trade_no})*
+
+🔹 Entry Price: `{ltp}`
+🎯 Target (-{target_pts} pts): `{target}`
+🛑 Stop Loss (+{sl_pts} pts): `{sl}`
+📊 Strategy: SAS VIP ALERT"""
+                            send_telegram(s_msg)
+
+            except Exception as e:
+                print(f"Loop runtime error: {e}")
+
+        # 03:00 PM - Open Positions Auto Square-off Alert
+        if current_time_str >= "15:00" and state.get("trade"):
+            try:
+                df = yf.download('^NSEI', period='1d', interval='1m', progress=False)
+                if isinstance(df.columns, pd.MultiIndex):
+                    df.columns = df.columns.get_level_values(0)
+                ltp = round(df.iloc[-1]['Close'], 2)
+            except Exception:
+                ltp = state['trade']['entry']
+
+            trade = state['trade']
+            pnl = round((ltp - trade['entry']) if trade['type'] == "BUY" else (trade['entry'] - ltp), 2)
+            log_trade({
+                "date": today_date_str,
+                "time": current_time_str,
+                "type": trade['type'],
+                "entry": trade['entry'],
+                "exit": ltp,
+                "reason": "Intraday Auto Square-off (3:00 PM)",
+                "pnl": pnl
+            })
+            sq_msg = f"""⏰ *INTRADAY AUTO-SQUARE OFF (3:00 PM)*
+
+📊 Position: `{trade['type']} NIFTY`
+🔹 Entry Price: `{trade['entry']}`
+💰 Exit Price: `{ltp}`
+📈 PnL: `{pnl:+} pts`"""
+            send_telegram(sq_msg)
+            state['trade'] = None
+            save_state(state)
+
+        # 03:05 PM - Today's Trade P&L PDF Telegram & Email Alert
+        if current_time_str >= "15:05" and not report_sent_today:
+            daily_pdf = generate_pdf("Daily")
+            send_telegram_file(daily_pdf, "Daily Trading Performance Report (3:05 PM)")
+            send_email_with_pdf(daily_pdf, "Daily P&L Report")
+
+            if is_monthly_expiry_today():
+                monthly_pdf = generate_pdf("Monthly")
+                send_telegram_file(monthly_pdf, "Monthly Expiry Detailed P&L Report")
+                send_email_with_pdf(monthly_pdf, "Monthly Expiry Detailed Report")
+
+            report_sent_today = True
+            save_state(state)
+            print("3:05 PM PDF reports dispatched.")
+
+        # 03:07 PM - Market Closing Shutdown (Safe within GitHub 6-hour limit)
+        if current_time_str >= "15:07":
+            save_state(state)
+            closing_msg = f"🛑 *MARKET CLOSE SHUTDOWN (3:07 PM):* Bot operations & daily report completed."
+            send_telegram(closing_msg, admin_only=True)
+            print("Today's operations completed at 03:07 PM.")
+            break
+
+        time.sleep(15)
 
 if __name__ == "__main__":
-    main()
+    run_trading_bot()
