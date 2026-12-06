@@ -1,9 +1,9 @@
-name: SAS LEVEL TRACKER Bot
+name: SAS VIP ALERT Bot
 
 on:
   schedule:
-    - cron: '30 3 * * 1-5'  # 09:00 AM IST (pre-start buffer; bot waits/exits safely if < 09:15 AM)
-    - cron: '45 3 * * 1-5'  # 09:15 AM IST target start
+    # Monday to Friday at UTC 03:45 AM (IST 09:15 AM)
+    - cron: '45 3 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -12,6 +12,8 @@ permissions:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -19,11 +21,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
       - name: Install Dependencies
         run: |
-          pip install requests pandas numpy yfinance pytz reportlab
+          python -m pip install --upgrade pip
+          pip install requests pandas numpy yfinance pytz ta reportlab
 
       - name: Run Scalping Bot
         run: python scalper.py
@@ -31,8 +34,8 @@ jobs:
       - name: Save Bot State & Trade History
         if: always()
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add sas_bot_state.json sas_expiry_cycle_trades.json || true
-          git diff --staged --quiet || git commit -m "Update bot state and trade history"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add trade_state.json trade_history.json || true
+          git diff --staged --quiet || git commit -m "Auto-save trade state & history [skip ci]"
           git push || true
