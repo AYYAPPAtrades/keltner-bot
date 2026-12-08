@@ -137,6 +137,7 @@ def load_state():
         except Exception:
             pass
     return {
+        "last_run_date": "",
         "active_trade": None,
         "support_sent_today": False,
         "daily_report_sent_today": False,
@@ -292,6 +293,16 @@ def process_market_cycle(state):
     now_ist = datetime.now(IST)
     curr_time = now_ist.time()
     today_str = now_ist.strftime("%Y-%m-%d")
+
+    # Auto-reset daily flags when a new date starts
+    if state.get("last_run_date") != today_str:
+        state["last_run_date"] = today_str
+        state["support_sent_today"] = False
+        state["daily_report_sent_today"] = False
+        state["monthly_report_sent_today"] = False
+        state["startup_alert_sent"] = False
+        state["last_hourly_alert_hour"] = None
+        save_state(state)
 
     # 09:15 AM Startup Alert
     if dtime(9, 15) <= curr_time < dtime(9, 30):
