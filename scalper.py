@@ -24,7 +24,7 @@ from reportlab.lib import colors
 # ================= 1. CREDENTIALS & CONSTANTS =================
 BOT_TOKEN = "8804327561:AAGbzOL9nF6X2gkLAX5fdHVXyDLFGJAVHaU"
 
-# Admin Chat IDs (Primary Admin + Secondary) & Channel ID
+# Both Admin Chat IDs & Channel ID
 ADMIN_CHAT_IDS = ["8996427731", "6789591588"]
 CHANNEL_CHAT_ID = "-1004416495917"
 
@@ -133,7 +133,7 @@ def send_telegram(text: str, target="admin"):
             else:
                 print(f"Telegram alert sent to Channel [{CHANNEL_CHAT_ID}]")
         except Exception as e:
-            print(f"Telegram Channel Connection Error: {e}")
+            print(f"Telegram Channel Error: {e}")
 
 def send_telegram_file(file_path, caption):
     caption_text = f"⚡ *SAS LEVEL TRACKER* ⚡\n\n📊 {caption}"
