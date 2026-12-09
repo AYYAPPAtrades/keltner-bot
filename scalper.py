@@ -75,13 +75,20 @@ def get_nifty_candle_data():
         if df is not None and not df.empty:
             df = df.reset_index()
             time_col = "Datetime" if "Datetime" in df.columns else "Date"
-            df = df.rename(columns={time_col: "Timestamp", "Open": "Open", "High": "High", "Low": "Low", "Close": "Close", "Volume": "Volume"})
+            df = df.rename(columns={
+                time_col: "Timestamp",
+                "Open": "Open",
+                "High": "High",
+                "Low": "Low",
+                "Close": "Close",
+                "Volume": "Volume"
+            })
             df["Timestamp"] = pd.to_datetime(df["Timestamp"])
             if df["Timestamp"].dt.tz is not None:
                 df["Timestamp"] = df["Timestamp"].dt.tz_convert(IST)
             else:
                 df["Timestamp"] = df["Timestamp"].dt.tz_localize("UTC").dt.tz_convert(IST)
-            
+
             df.set_index("Timestamp", inplace=True)
             df.index = df.index.tz_localize(None)
             return df[['Open', 'High', 'Low', 'Close', 'Volume']]
@@ -95,11 +102,11 @@ def send_telegram(text: str, target="admin"):
     header = "⚡ *SAS LEVEL TRACKER* ⚡\n"
     full_text = f"{header}\n{text}"
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    
+
     try:
         res = requests.post(
-            url, 
-            json={"chat_id": ADMIN_CHAT_ID, "text": full_text, "parse_mode": "Markdown"}, 
+            url,
+            json={"chat_id": ADMIN_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
             timeout=10
         )
         data = res.json()
@@ -111,8 +118,8 @@ def send_telegram(text: str, target="admin"):
     if target == "all" and CHANNEL_CHAT_ID and not CHANNEL_CHAT_ID.startswith("-100XX"):
         try:
             requests.post(
-                url, 
-                json={"chat_id": CHANNEL_CHAT_ID, "text": full_text, "parse_mode": "Markdown"}, 
+                url,
+                json={"chat_id": CHANNEL_CHAT_ID, "text": full_text, "parse_mode": "Markdown"},
                 timeout=10
             )
         except Exception as e:
@@ -201,12 +208,12 @@ def generate_pdf_report(filename, title, subtitle, trades):
 
     t = Table(table_data, colWidths=[70, 60, 80, 80, 85, 120, 60])
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#2B6CB0")),
-        ("TEXTCOLOR", (0,0), (-1,0), colors.whitesmoke),
-        ("ALIGN", (0,0), (-1,-1), "CENTER"),
-        ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-        ("GRID", (0,0), (-1,-1), 1, colors.HexColor("#CBD5E0")),
-        ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#F7FAFC")]),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B6CB0")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.whitesmoke),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E0")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7FAFC")]),
     ]))
     elements.append(t)
     elements.append(Spacer(1, 20))
@@ -259,9 +266,9 @@ def calculate_indicators(df):
 
     hl2 = (df["High"] + df["Low"]) / 2
     atr = df["ATR"]
-    upper_basic = hl2 + (3 * atr)
-    lower_basic = hl2 - (3 * atr)
-    
+    upper_basic = hl2 + (2.5 * atr)
+    lower_basic = hl2 - (2.5 * atr)
+
     upper_band = [0.0] * len(df)
     lower_band = [0.0] * len(df)
     supertrend = [True] * len(df)
@@ -322,7 +329,7 @@ def process_market_cycle(state):
             c_spot = round(float(df.iloc[-1]["Close"]), 2)
             active = state.get("active_trade")
             if active:
-                trade_info = f"`{active['action']}` (Entry: {active['entry']} | {'T1 Secured 🎯' if active['t1_hit'] else 'Active SL: ' + str(active['spot_sl'])})"
+                trade_info = f"`{active['action']}` (Entry: {active['entry']} | {'T2 Locked 🔒' if active.get('t2_hit') else ('T1 Locked 🔒' if active.get('t1_hit') else 'Active SL: ' + str(active['spot_sl']))})"
             else:
                 trade_info = "None (Scanning 1-Min Setup)"
 
@@ -361,31 +368,42 @@ def process_market_cycle(state):
         active = state.get("active_trade")
 
         if active is not None:
+            # 1. Target 1 Hit -> Trail SL to Entry (Cost-to-Cost)
             if not active["t1_hit"]:
                 if (active["action"] == "BUY" and c_high >= active["spot_t1"]) or (active["action"] == "SELL" and c_low <= active["spot_t1"]):
                     active["t1_hit"] = True
-                    active["sl_active"] = False
+                    active["spot_sl"] = active["entry"]
+                    active["sl_active"] = True
                     msg = (
                         f"🎯 *TARGET 1 (T1) ACHIEVED!*\n"
                         f"• Spot T1 Hit ({active['spot_t1']})\n"
-                        f"• Trade Secured: *Stop Loss Removed*."
+                        f"• Trade Secured: *Trailing SL moved to Entry ({active['entry']})*."
                     )
                     send_telegram(msg, target="all")
                     save_state(state)
 
+            # 2. Target 2 Hit -> Trail SL to T1 (Locking T1 Profit)
             if active["t1_hit"] and not active["t2_hit"]:
                 if (active["action"] == "BUY" and c_high >= active["spot_t2"]) or (active["action"] == "SELL" and c_low <= active["spot_t2"]):
                     active["t2_hit"] = True
-                    send_telegram(f"🚀 *TARGET 2 (T2) ACHIEVED!*\n• Spot T2 Hit ({active['spot_t2']})", target="all")
+                    active["spot_sl"] = active["spot_t1"]
+                    active["sl_active"] = True
+                    send_telegram(
+                        f"🚀 *TARGET 2 (T2) ACHIEVED!*\n"
+                        f"• Spot T2 Hit ({active['spot_t2']})\n"
+                        f"• Profit Locked: *Trailing SL moved to T1 ({active['spot_t1']})*.",
+                        target="all"
+                    )
                     save_state(state)
 
+            # 3. Target 3 Hit -> Full Profit Exit
             if active["t2_hit"] and not active["t3_hit"]:
                 if (active["action"] == "BUY" and c_high >= active["spot_t3"]) or (active["action"] == "SELL" and c_low <= active["spot_t3"]):
                     active["t3_hit"] = True
                     exit_price = active["spot_t3"]
                     pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
                     send_telegram(f"🏆 *FINAL TARGET 3 (T3) HIT!*\n• Spot T3 Hit ({active['spot_t3']})", target="all")
-                    
+
                     state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
                     state["last_exit_reason"] = "T3"
 
@@ -399,42 +417,20 @@ def process_market_cycle(state):
                     save_state(state)
                     return
 
-            if active["sl_active"]:
-                sl_hit = (active["action"] == "BUY" and c_low <= active["spot_sl"]) or (active["action"] == "SELL" and c_high >= active["spot_sl"])
-                if sl_hit:
-                    exit_price = active["spot_sl"]
-                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-                    send_telegram(f"🛑 *STOP LOSS HIT!*\n• Spot SL Hit ({active['spot_sl']})", target="all")
-                    
-                    state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
-                    state["last_exit_reason"] = "SL"
-
-                    log_trade({
-                        "date": today_str, "action": active["action"],
-                        "entry": active["entry"], "exit": exit_price,
-                        "pnl_points": pnl, "reason": "ATR Stop Loss Hit",
-                        "exit_time": now_ist.strftime("%H:%M")
-                    })
-                    state["active_trade"] = None
-                    save_state(state)
-                    return
-
-            # Trend reversal exit if T1 or T2 already achieved
+            # 4. Fast Trend Reversal Exit & Auto Reverse Entry (Active after T1 or T2)
             if active.get("t1_hit") or active.get("t2_hit"):
-                reversal_sell = (active["action"] == "BUY") and (not c_st) and (c_close < c_ema9) and (c_close < c_ema21) and (c_rsi < 48)
-                reversal_buy = (active["action"] == "SELL") and c_st and (c_close > c_ema9) and (c_close > c_ema21) and (c_rsi > 52)
+                reversal_sell = (active["action"] == "BUY") and (c_ema9 < c_ema21) and (c_close < c_ema21) and (c_rsi < 48)
+                reversal_buy = (active["action"] == "SELL") and (c_ema9 > c_ema21) and (c_close > c_ema21) and (c_rsi > 52)
 
                 if reversal_sell or reversal_buy:
-                    if active.get("t2_hit"):
-                        exit_price = active["spot_t2"]
-                        reason_str = "Trend Reversal (T2 Secured)"
-                    else:
-                        exit_price = active["spot_t1"]
-                        reason_str = "Trend Reversal (T1 Secured)"
-
+                    exit_price = round(c_close, 2)
                     pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
+                    reason_str = "Trend Reversal (T2 Secured)" if active.get("t2_hit") else "Trend Reversal (T1 Secured)"
+
                     send_telegram(
-                        f"🔄 *TREND REVERSAL EXIT!*\n• Closed {active['action']} at {exit_price} ({reason_str})\n• PnL: {'+' if pnl > 0 else ''}{round(pnl, 2)} pts",
+                        f"🔄 *TREND REVERSAL EXIT!*\n"
+                        f"• Closed {active['action']} at {exit_price} ({reason_str})\n"
+                        f"• PnL: {'+' if pnl > 0 else ''}{round(pnl, 2)} pts",
                         target="all"
                     )
 
@@ -450,6 +446,38 @@ def process_market_cycle(state):
                     state["last_exit_timestamp"] = None
                     state["last_exit_reason"] = None
                     trigger_entry(next_action, c_close, c_atr, now_ist, state)
+                    return
+
+            # 5. Stop Loss / Trailing SL Check
+            if active["sl_active"]:
+                sl_hit = (active["action"] == "BUY" and c_low <= active["spot_sl"]) or (active["action"] == "SELL" and c_high >= active["spot_sl"])
+                if sl_hit:
+                    exit_price = active["spot_sl"]
+                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
+
+                    if active.get("t2_hit"):
+                        sl_title = "🔒 *TRAILING SL HIT (T1 PROFIT LOCKED)!*"
+                        sl_reason = "Trailing SL Hit (T1 Profit Secured)"
+                    elif active.get("t1_hit"):
+                        sl_title = "🛡️ *TRAILING SL HIT (COST-TO-COST)!*"
+                        sl_reason = "Trailing SL Hit (Cost-to-Cost)"
+                    else:
+                        sl_title = "🛑 *STOP LOSS HIT!*"
+                        sl_reason = "ATR Stop Loss Hit"
+
+                    send_telegram(f"{sl_title}\n• Spot Exit at ({exit_price})\n• PnL: {'+' if pnl > 0 else ''}{round(pnl, 2)} pts", target="all")
+
+                    state["last_exit_timestamp"] = now_ist.strftime("%Y-%m-%d %H:%M:%S")
+                    state["last_exit_reason"] = "SL"
+
+                    log_trade({
+                        "date": today_str, "action": active["action"],
+                        "entry": active["entry"], "exit": exit_price,
+                        "pnl_points": pnl, "reason": sl_reason,
+                        "exit_time": now_ist.strftime("%H:%M")
+                    })
+                    state["active_trade"] = None
+                    save_state(state)
                     return
 
         # Cooldown check (1 minute cooldown: 60 seconds after SL or T3)
@@ -473,22 +501,14 @@ def process_market_cycle(state):
             if new_signal and not in_cooldown:
                 trigger_entry(new_signal, c_close, c_atr, now_ist, state)
 
-    # 3:00 PM Auto Square Off (Target-based Exit Calculation)
+    # 3:00 PM Auto Square Off
     if dtime(15, 0) <= curr_time < dtime(15, 5):
         if state.get("active_trade") is not None:
             active = state["active_trade"]
-            if active.get("t2_hit"):
-                exit_price = active["spot_t2"]
-                reason_str = "Intraday Close (T2 Reached)"
-            elif active.get("t1_hit"):
-                exit_price = active["spot_t1"]
-                reason_str = "Intraday Close (T1 Reached)"
-            else:
-                exit_price = round(float(df.iloc[-1]["Close"]), 2)
-                reason_str = "Intraday Close (3:00 PM)"
-
+            exit_price = round(float(df.iloc[-1]["Close"]), 2)
+            reason_str = "Intraday Close (3:00 PM)"
             pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
-            
+
             sq_msg = (
                 f"⏰ *INTRADAY AUTO-SQUARE OFF (3:00 PM)*\n\n"
                 f"• *Position:* {active['action']} NIFTY SPOT\n"
@@ -497,7 +517,7 @@ def process_market_cycle(state):
                 f"• *PnL:* {'+' if pnl > 0 else ''}{round(pnl, 2)} pts"
             )
             send_telegram(sq_msg, target="all")
-            
+
             log_trade({
                 "date": today_str, "action": active["action"],
                 "entry": active["entry"], "exit": exit_price,
@@ -532,9 +552,9 @@ def process_market_cycle(state):
                 f"Hello Admin,\n\nPlease find attached the Daily Nifty Spot P&L Report for {today_str}."
             )
             net_pts = sum(t["pnl_points"] for t in today_trades)
-            
+
             send_telegram_file(pdf_filename, f"Daily Trading Performance Report ({today_str})\n• Total Trades: {len(today_trades)}\n• Net P&L: {'+' if net_pts > 0 else ''}{round(net_pts, 2)} Pts")
-            
+
             state["daily_report_sent_today"] = True
             save_state(state)
 
@@ -607,7 +627,7 @@ def trigger_entry(action, price, atr, now_ist, state):
 
 def main():
     print("Starting SAS LEVEL TRACKER Scalping Service...")
-    
+
     now_ist = datetime.now(IST)
     today_str = now_ist.strftime("%Y-%m-%d")
     weekday = now_ist.weekday()
