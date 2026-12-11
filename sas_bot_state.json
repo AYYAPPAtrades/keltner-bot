@@ -5,7 +5,7 @@
     "monthly_report_sent_today": false,
     "startup_alert_sent": true,
     "last_hourly_alert_hour": 14,
-    "last_exit_timestamp": "2026-12-10 14:33:57",
-    "last_exit_reason": "SL",
-    "last_run_date": "2026-12-10"
+    "last_exit_timestamp": null,
+    "last_exit_reason": null,
+    "last_run_date": "2026-12-11"
 }
