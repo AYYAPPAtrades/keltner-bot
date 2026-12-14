@@ -547,5 +547,131 @@
         "pnl_points": 3.2000000000007276,
         "reason": "Intraday Close (3:00 PM)",
         "exit_time": "15:00"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25897.6,
+        "exit": 25917.7,
+        "pnl_points": -20.100000000002183,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "09:43"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25914.45,
+        "exit": 25914.45,
+        "pnl_points": 0.0,
+        "reason": "Trailing SL Hit (Cost-to-Cost)",
+        "exit_time": "10:09"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25906.85,
+        "exit": 25926.85,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "10:29"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25914.65,
+        "exit": 25934.65,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "10:35"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25909.65,
+        "exit": 25898.6,
+        "pnl_points": 11.05000000000291,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "11:06"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "BUY",
+        "entry": 25898.6,
+        "exit": 25878.6,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "11:31"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25873.55,
+        "exit": 25893.55,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "11:40"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25873.8,
+        "exit": 25813.8,
+        "pnl_points": 60.0,
+        "reason": "ATR Target 3 Achieved",
+        "exit_time": "12:11"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25802.1,
+        "exit": 25822.1,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "12:26"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25869.2,
+        "exit": 25868.4,
+        "pnl_points": 0.7999999999992724,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "13:33"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "BUY",
+        "entry": 25868.4,
+        "exit": 25848.4,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "13:57"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25858.5,
+        "exit": 25852.1,
+        "pnl_points": 6.400000000001455,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "14:33"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "BUY",
+        "entry": 25852.1,
+        "exit": 25852.1,
+        "pnl_points": 0.0,
+        "reason": "Trailing SL Hit (Cost-to-Cost)",
+        "exit_time": "14:53"
+    },
+    {
+        "date": "2026-12-14",
+        "action": "SELL",
+        "entry": 25856.5,
+        "exit": 25855.95,
+        "pnl_points": 0.5499999999992724,
+        "reason": "Intraday Close (3:00 PM)",
+        "exit_time": "15:00"
     }
 ]
