@@ -3,9 +3,9 @@
     "support_sent_today": false,
     "daily_report_sent_today": true,
     "monthly_report_sent_today": false,
-    "startup_alert_sent": false,
+    "startup_alert_sent": true,
     "last_hourly_alert_hour": 14,
-    "last_exit_timestamp": "2026-12-14 14:53:01",
+    "last_exit_timestamp": "2026-12-15 14:44:34",
     "last_exit_reason": "SL",
-    "last_run_date": "2026-12-14"
+    "last_run_date": "2026-12-15"
 }
