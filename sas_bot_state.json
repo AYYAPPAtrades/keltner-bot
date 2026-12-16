@@ -1,11 +1,23 @@
 {
-    "active_trade": null,
+    "active_trade": {
+        "action": "SELL",
+        "entry": 25797.4,
+        "spot_t1": 25777.4,
+        "spot_t2": 25757.4,
+        "spot_t3": 25737.4,
+        "spot_sl": 25797.4,
+        "t1_hit": true,
+        "t2_hit": false,
+        "t3_hit": false,
+        "sl_active": true,
+        "entry_time": "10:50"
+    },
     "support_sent_today": false,
-    "daily_report_sent_today": true,
+    "daily_report_sent_today": false,
     "monthly_report_sent_today": false,
     "startup_alert_sent": true,
-    "last_hourly_alert_hour": 14,
-    "last_exit_timestamp": "2026-12-15 14:44:34",
+    "last_hourly_alert_hour": 11,
+    "last_exit_timestamp": "2026-12-16 10:32:30",
     "last_exit_reason": "SL",
-    "last_run_date": "2026-12-15"
+    "last_run_date": "2026-12-16"
 }
