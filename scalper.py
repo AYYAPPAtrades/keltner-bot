@@ -29,6 +29,8 @@ CHANNEL_CHAT_ID = "-1004416495917"
 ADMIN_EMAIL = "shinos99@gmail.com"
 GMAIL_APP_PASS = "wgms etgl eklv cdja"
 
+NIFTY_LOT_SIZE = 65
+
 STATE_FILE = "sas_bot_state.json"
 HISTORY_FILE = "sas_expiry_cycle_trades.json"
 IST = pytz.timezone("Asia/Kolkata")
@@ -218,8 +220,15 @@ def generate_pdf_report(filename, title, subtitle, trades):
     elements.append(t)
     elements.append(Spacer(1, 20))
 
-    summary_text = f"<b>Net Cumulative P&L:</b> {'+' if total_points > 0 else ''}{round(total_points, 2)} Points"
+    total_points = round(total_points, 2)
+    net_amount = round(total_points * NIFTY_LOT_SIZE, 2)
+    pnl_label = "Profit" if net_amount >= 0 else "Loss"
+    sign = "+" if total_points > 0 else ""
+
+    summary_text = f"<b>Net Cumulative P&L:</b> {sign}{total_points} Points"
+    lot_summary_text = f"<b>Net P&L (1 Lot = {NIFTY_LOT_SIZE} Qty):</b> {sign}Rs. {net_amount:,.2f} ({pnl_label})"
     elements.append(Paragraph(summary_text, styles["Heading2"]))
+    elements.append(Paragraph(lot_summary_text, styles["Heading2"]))
     doc.build(elements)
     return filename
 
@@ -448,20 +457,40 @@ def process_market_cycle(state):
                     trigger_entry(next_action, c_close, c_atr, now_ist, state)
                     return
 
-            # 5. Stop Loss / Trailing SL Check
+            # 5. Stop Loss / Trailing SL Check (Take whichever is higher: T1/T2 target or Trailing SL)
             if active["sl_active"]:
                 sl_hit = (active["action"] == "BUY" and c_low <= active["spot_sl"]) or (active["action"] == "SELL" and c_high >= active["spot_sl"])
                 if sl_hit:
-                    exit_price = active["spot_sl"]
-                    pnl = (exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - exit_price)
+                    sl_exit_price = active["spot_sl"]
+                    sl_pnl = (sl_exit_price - active["entry"]) if active["action"] == "BUY" else (active["entry"] - sl_exit_price)
 
                     if active.get("t2_hit"):
-                        sl_title = "🔒 *TRAILING SL HIT (T1 PROFIT LOCKED)!*"
-                        sl_reason = "Trailing SL Hit (T1 Profit Secured)"
+                        t2_pnl = (active["spot_t2"] - active["entry"]) if active["action"] == "BUY" else (active["entry"] - active["spot_t2"])
+                        if t2_pnl >= sl_pnl:
+                            exit_price = active["spot_t2"]
+                            pnl = t2_pnl
+                            sl_title = "🔒 *TRAILING SL HIT (T2 PROFIT BOOKED)!*"
+                            sl_reason = "Trailing SL Hit (T2 Secured)"
+                        else:
+                            exit_price = sl_exit_price
+                            pnl = sl_pnl
+                            sl_title = "🔒 *TRAILING SL HIT (T1 PROFIT LOCKED)!*"
+                            sl_reason = "Trailing SL Hit (T1 Profit Secured)"
                     elif active.get("t1_hit"):
-                        sl_title = "🛡️ *TRAILING SL HIT (COST-TO-COST)!*"
-                        sl_reason = "Trailing SL Hit (Cost-to-Cost)"
+                        t1_pnl = (active["spot_t1"] - active["entry"]) if active["action"] == "BUY" else (active["entry"] - active["spot_t1"])
+                        if t1_pnl >= sl_pnl:
+                            exit_price = active["spot_t1"]
+                            pnl = t1_pnl
+                            sl_title = "🛡️ *TRAILING SL HIT (T1 PROFIT BOOKED)!*"
+                            sl_reason = "Trailing SL Hit (T1 Secured)"
+                        else:
+                            exit_price = sl_exit_price
+                            pnl = sl_pnl
+                            sl_title = "🛡️ *TRAILING SL HIT (COST-TO-COST)!*"
+                            sl_reason = "Trailing SL Hit (Cost-to-Cost)"
                     else:
+                        exit_price = sl_exit_price
+                        pnl = sl_pnl
                         sl_title = "🛑 *STOP LOSS HIT!*"
                         sl_reason = "ATR Stop Loss Hit"
 
@@ -551,9 +580,18 @@ def process_market_cycle(state):
                 f"SAS LEVEL TRACKER: Daily P&L Report ({today_str})",
                 f"Hello Admin,\n\nPlease find attached the Daily Nifty Spot P&L Report for {today_str}."
             )
-            net_pts = sum(t["pnl_points"] for t in today_trades)
+            net_pts = round(sum(t["pnl_points"] for t in today_trades), 2)
+            net_amt = round(net_pts * NIFTY_LOT_SIZE, 2)
+            pnl_label = "Profit" if net_amt >= 0 else "Loss"
+            sign = "+" if net_pts > 0 else ""
 
-            send_telegram_file(pdf_filename, f"Daily Trading Performance Report ({today_str})\n• Total Trades: {len(today_trades)}\n• Net P&L: {'+' if net_pts > 0 else ''}{round(net_pts, 2)} Pts")
+            send_telegram_file(
+                pdf_filename,
+                f"Daily Trading Performance Report ({today_str})\n"
+                f"• Total Trades: {len(today_trades)}\n"
+                f"• Net P&L: {sign}{net_pts} Pts\n"
+                f"• Net P&L (1 Lot = {NIFTY_LOT_SIZE}): {sign}₹{net_amt:,.2f} ({pnl_label})"
+            )
 
             state["daily_report_sent_today"] = True
             save_state(state)
@@ -582,7 +620,17 @@ def process_market_cycle(state):
                 f"SAS LEVEL TRACKER: Monthly Expiry-to-Expiry Report ({month_str})",
                 f"Hello Admin,\n\nToday is Monthly Expiry Day. Attached is the complete Expiry-to-Expiry performance log."
             )
-            send_telegram_file(monthly_pdf, f"Monthly Expiry Detailed P&L Report ({month_str})")
+            m_net_pts = round(sum(t["pnl_points"] for t in all_cycle_trades), 2)
+            m_net_amt = round(m_net_pts * NIFTY_LOT_SIZE, 2)
+            m_pnl_label = "Profit" if m_net_amt >= 0 else "Loss"
+            m_sign = "+" if m_net_pts > 0 else ""
+
+            send_telegram_file(
+                monthly_pdf,
+                f"Monthly Expiry Detailed P&L Report ({month_str})\n"
+                f"• Net P&L: {m_sign}{m_net_pts} Pts\n"
+                f"• Net P&L (1 Lot = {NIFTY_LOT_SIZE}): {m_sign}₹{m_net_amt:,.2f} ({m_pnl_label})"
+            )
             clear_expiry_cycle_trades()
             state["monthly_report_sent_today"] = True
             save_state(state)
