@@ -2,10 +2,10 @@
     "active_trade": null,
     "support_sent_today": false,
     "daily_report_sent_today": true,
-    "monthly_report_sent_today": false,
+    "monthly_report_sent_today": true,
     "startup_alert_sent": true,
     "last_hourly_alert_hour": 14,
-    "last_exit_timestamp": "2026-12-30 14:30:47",
+    "last_exit_timestamp": "2026-12-31 14:54:56",
     "last_exit_reason": "SL",
-    "last_run_date": "2026-12-30"
+    "last_run_date": "2026-12-31"
 }
