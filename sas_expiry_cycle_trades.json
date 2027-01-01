@@ -1,1 +1,110 @@
-[]
+[
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25185.1,
+        "exit": 25205.1,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "09:47"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25241.4,
+        "exit": 25261.4,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "10:28"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25276.6,
+        "exit": 25256.6,
+        "pnl_points": 20.0,
+        "reason": "Trailing SL Hit (T1 Secured)",
+        "exit_time": "10:57"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25295.0,
+        "exit": 25291.45,
+        "pnl_points": 3.5499999999992724,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "11:49"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "BUY",
+        "entry": 25291.45,
+        "exit": 25301.8,
+        "pnl_points": 10.349999999998545,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "12:33"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25301.8,
+        "exit": 25321.8,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "12:43"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25319.0,
+        "exit": 25314.4,
+        "pnl_points": 4.599999999998545,
+        "reason": "Trend Reversal (T1 Secured)",
+        "exit_time": "13:15"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "BUY",
+        "entry": 25314.4,
+        "exit": 25334.4,
+        "pnl_points": 20.0,
+        "reason": "Trailing SL Hit (T1 Secured)",
+        "exit_time": "13:31"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25309.55,
+        "exit": 25249.55,
+        "pnl_points": 60.0,
+        "reason": "ATR Target 3 Achieved",
+        "exit_time": "13:48"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25233.45,
+        "exit": 25253.45,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "13:58"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25252.7,
+        "exit": 25272.7,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "14:26"
+    },
+    {
+        "date": "2027-01-01",
+        "action": "SELL",
+        "entry": 25266.55,
+        "exit": 25286.55,
+        "pnl_points": -20.0,
+        "reason": "ATR Stop Loss Hit",
+        "exit_time": "14:53"
+    }
+]
